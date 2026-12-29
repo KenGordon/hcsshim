@@ -8,6 +8,6 @@ import (
 	"github.com/opencontainers/runtime-spec/specs-go"
 )
 
-// rewriteCRIHostMounts does nothing on Windows hosts, where containerd's CRI
-// plugin adds no host-file mounts for LCOW containers.
-func rewriteCRIHostMounts(context.Context, *specs.Spec) {}
+// prepareCRISpec does nothing on Windows hosts, where containerd's CRI plugin
+// produces LCOW specs.
+func prepareCRISpec(ctx context.Context, _ *specs.Spec) context.Context { return ctx }

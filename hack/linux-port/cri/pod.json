@@ -1,0 +1,4 @@
+{"metadata":{"name":"lcow-net","namespace":"default","uid":"lcow-net-uid","attempt":1},
+ "hostname":"lcow-net",
+ "dns_config":{"servers":["168.63.129.16"],"searches":["internal.example"]},
+ "log_directory":"/tmp/lcow-pod-logs"}

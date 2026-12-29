@@ -77,6 +77,38 @@ if [[ -f $base/run/pid ]] && sudo -n kill -0 "$(cat "$base/run/pid")" 2>/dev/nul
     echo "containerd already running (pid $(cat "$base/run/pid"))"
     exit 0
 fi
+# Pod networking (M5.6): the CNI bridge plugin, and the tap and tc redirect
+# devices that carry a pod interface into the utility VM.
+sudo -n modprobe -a tun bridge veth br_netfilter sch_ingress cls_u32 act_mirred ||
+    echo "warning: could not load network modules" >&2
+# A bridge network with NAT, unless a CNI config is already there.
+if ! ls "$base/cni/net.d"/*.conf* >/dev/null 2>&1; then
+cat > "$base/cni/net.d/10-lcow.conflist" <<EOF
+{
+  "cniVersion": "1.0.0",
+  "name": "lcow",
+  "plugins": [
+    {
+      "type": "bridge",
+      "bridge": "lcow0",
+      "isGateway": true,
+      "ipMasq": true,
+      "ipam": {
+        "type": "host-local",
+        "ranges": [[{"subnet": "10.99.0.0/24"}]],
+        "routes": [{"dst": "0.0.0.0/0"}]
+      }
+    },
+    {"type": "portmap", "capabilities": {"portMappings": true}},
+    {"type": "firewall"}
+  ]
+}
+EOF
+fi
+# Hosts whose firewall drops input by default: let pods reach the host on
+# the bridge (the firewall plugin above accepts forwarded pod traffic).
+sudo -n iptables -C INPUT -i lcow0 -j ACCEPT 2>/dev/null ||
+    sudo -n iptables -I INPUT -i lcow0 -j ACCEPT
 # Extra containerd config fragments (runtime handlers, proxy plugins) are
 # dropped into conf.d by later steps.
 mkdir -p "$base/conf.d"

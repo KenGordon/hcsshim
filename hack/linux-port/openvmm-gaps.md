@@ -43,3 +43,8 @@ Azure Linux 3.0 L1). Each lists the workaround the port uses today.
    mounts over Plan9, so on Linux hosts they fail (the shim reports
    `FailedPrecondition`). OpenVMM has virtio-fs; using it needs the guest
    and GCS mount path to change. Not needed for the M5 exit tests.
+8. **Only consomme NICs can be removed or updated through
+   `ModifyResource`.** A tap-backed VMBus NIC can be hot-added (with the tap
+   fd passed by name over the resource-passing protocol), but `REMOVE` goes
+   to the consomme path and fails. The shim leaves pod NICs in place; they go
+   away with the VM. Ask: hot-remove for VMBus NICs.

@@ -1,0 +1,4 @@
+{"metadata":{"name":"net"},"image":{"image":"docker.io/library/busybox:1.37"},
+ "command":["/bin/sh","-c","ip addr; ip route; cat /etc/resolv.conf; ping -c 3 10.99.0.1; nslookup -timeout=5 mcr.microsoft.com; sleep 3600"],
+ "log_path":"net.log",
+ "linux":{"security_context":{"supplemental_groups_policy":1}}}

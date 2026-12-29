@@ -177,15 +177,28 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
   - Fixed on the way (all hosts): a Create that needed an unimplemented feature returned `Unimplemented`, which containerd takes as a missing v3 task API. It then retried and cleaned up over v2 and leaked the shim and UVM. Create now reports it as `FailedPrecondition`.
   - Exit met: on containerd 2.3.9, `crictl runp` (handler `lcow`, `cri/pod-nonet.json`) runs the pause container from the registry image in the UVM, and `create`/`start`/`logs`/`exec`/`stop`/`rm` of unmodified `busybox:1.37` work. The rootfs is the overlay of SCSI-attached `layer.vhd` and the scratch. `stopp`/`rmp` leave no OpenVMM, shim, state dir, socket or active snapshot.
   - Limits until later milestones:
-    - Pods need `io.microsoft.cri.skip-pod-networking: "true"` until M5.6; GCS needs a network namespace otherwise.
+    - Host-network pods need `io.microsoft.cri.skip-pod-networking: "true"`; GCS needs a network namespace otherwise (M5.6 adds networked pods).
     - Containers need `supplemental_groups_policy: Strict` (D9).
     - Host bind mounts fail (no Plan9 in OpenVMM; see Risks).
   - Later: upstream PR to containerd making the lcow snapshotter/differ build on Linux, then drop the proxy.
-- [ ] **M5.6 Networking.**
-  - Sandbox network namespace and CNI on the host (bridge/ptp creating a tap), attached as a VMBus netvsp NIC via `ModifyResource` (verify the tap backend on Linux).
-  - The guest's `hv_netvsc` path and GCS network handling stay unchanged.
-  - Exit: the pod gets an IP and can reach the host.
-  - Until then, pods run with loopback only.
+- [x] **M5.6 Networking.** Done.
+  - CRI sets up the pod's Linux network namespace with CNI as usual (`containerd.sh` writes a bridge + host-local + portmap + firewall config, `lcow0`, 10.99.0.0/24, NAT). The Linux network controller carries each CNI interface into the UVM the Kata way:
+    1. It creates a tap in the pod's namespace, opened with `IFF_TAP|IFF_NO_PI|IFF_VNET_HDR`, which OpenVMM's tap backend requires.
+    2. tc ingress redirects (u32 + mirred) join the tap and the veth in both directions.
+    3. The tap fd goes to OpenVMM through its resource-passing protocol (`SCM_RIGHTS` on the VM service socket).
+    4. OpenVMM hot-adds a VMBus netvsp NIC (`ModifyResource` `NICConfig`, tap backend `fd_name`) with the veth's MAC.
+    5. GCS configures the veth's addresses, gateway routes and the pod's DNS on that NIC (`LCOWNetworkAdapter`), exactly as for an HNS endpoint on Windows.
+  - The guest's `hv_netvsc` path and GCS network handling are unchanged.
+  - The shim maps CRI's Linux sandbox spec to the Windows shape:
+    - `Windows.Network.NetworkNamespace` names the guest namespace, a UUIDv5 of the netns path.
+    - The host netns path is cleared, so the pause container gets a new namespace that GCS moves the NIC into.
+    - DNS comes from the resolv.conf CRI generated for the pod.
+  - Exit met: a pod (`cri/pod.json`) gets its CNI address in the guest; it pings the bridge gateway, resolves names, reaches the internet over HTTP and HTTPS, and the host reaches it. A 64 MiB download from the host takes 0.16 s. Teardown, including after `kill -9` of the shim, leaves no netns, veth, tap, NAT rule, OpenVMM, state dir or shim socket.
+  - Limits:
+    - OpenVMM cannot hot-remove a tap-backed VMBus NIC (openvmm-gaps 8); NICs go away with the VM.
+    - Host-network pods need `io.microsoft.cri.skip-pod-networking`, as on Windows.
+    - On hosts with a systemd-resolved stub, pods need `dns_config` (kubelet's `--resolv-conf`).
+    - Hosts whose firewall drops input by default need the CNI `firewall` plugin and an input rule for the bridge, which `containerd.sh` adds.
 - [ ] **M5.7 Conformance.**
   - A `critest` subset for the runtime handler, and containerd's own CRI integration tests where they apply.
   - Run the same workload under Windows LCOW for comparison (M2.7).

@@ -66,3 +66,11 @@ func terminateVM(_ context.Context, vmID string) error {
 	_ = os.RemoveAll(openvmm.StateDirFor(openvmm.DefaultStateRoot, vmID))
 	return nil
 }
+
+// removeShimSocket removes the serve process's socket, which it removes
+// itself only when it exits cleanly.
+func removeShimSocket(ctx context.Context, id string) {
+	if address, err := shim.SocketAddress(ctx, shim.DefaultSocketRoot, id); err == nil {
+		_ = os.Remove(shim.SocketPath(address))
+	}
+}

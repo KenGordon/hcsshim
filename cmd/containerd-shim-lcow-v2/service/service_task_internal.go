@@ -113,7 +113,6 @@ func (s *Service) createInternal(ctx context.Context, request *task.CreateTaskRe
 		return nil, fmt.Errorf("failed to decode config.json: %w", err)
 	}
 	_ = f.Close()
-	rewriteCRIHostMounts(ctx, &spec)
 
 	// Determine the sandbox type and ID.
 	// Sandbox type can be "sandbox" or "container".
@@ -121,6 +120,15 @@ func (s *Service) createInternal(ctx context.Context, request *task.CreateTaskRe
 	if err != nil {
 		return nil, err
 	}
+
+	// Read a sandbox's network namespace before prepareCRISpec, which replaces
+	// a Linux host's namespace path.
+	var netNS string
+	var netNSErr error
+	if ct == oci.KubernetesContainerTypeSandbox {
+		netNS, netNSErr = podNetworkNamespace(&spec)
+	}
+	ctx = prepareCRISpec(ctx, &spec)
 
 	// Live-migration destination path: the container is already rehydrated
 	// from the imported snapshot. Delegate to the migration helper, which
@@ -142,9 +150,8 @@ func (s *Service) createInternal(ctx context.Context, request *task.CreateTaskRe
 			return nil, fmt.Errorf("pod controller for pod %s already exists: %w", sid, errdefs.ErrAlreadyExists)
 		}
 
-		netNS, err := podNetworkNamespace(&spec)
-		if err != nil {
-			return nil, err
+		if netNSErr != nil {
+			return nil, netNSErr
 		}
 
 		// Create a new pod.

@@ -123,10 +123,20 @@ $c stop $ctr; $c rm $ctr; $c stopp $pod; $c rmp $pod
 ```
 
 The test configs:
-- `cri/pod-nonet.json` sets `io.microsoft.cri.skip-pod-networking`, so the guest gives the pod a namespace without NICs; until M5.6, GCS rejects pods without it.
+- `cri/pod.json` is a pod with its own network (CNI). `cri/ctr-net.json` prints its addresses, routes and resolv.conf, pings the bridge gateway and resolves a name.
+- `cri/pod-nonet.json` is a host-network pod with `io.microsoft.cri.skip-pod-networking`, so the guest gives it a namespace without NICs. GCS rejects host-network pods without it, as on Windows.
 - `cri/pod-host.json` is a host-network pod for `lcow-sb`.
 - `cri/ctr-busybox.json` uses `supplemental_groups_policy: Strict`, because under the default policy CRI tries to mount the image rootfs on the host to read `/etc/group` (PLAN.md D9).
 - `cri/ctr-hostbind.json` has a host bind mount, which fails with `FailedPrecondition`: OpenVMM has no Plan9 share.
+
+### Pod networking
+
+`containerd.sh start` loads the tun, bridge and tc modules. If `ctrd/cni/net.d` is empty, it writes a CNI config: bridge `lcow0` on 10.99.0.0/24 with NAT, plus portmap and firewall. It also accepts input from `lcow0` on hosts whose firewall drops it. For each interface CNI puts in the pod's network namespace, the shim does the following:
+1. Creates a tap (`lcowtap0`, ...) in that namespace and joins it to the interface with tc redirects.
+2. Passes the tap's fd to OpenVMM, which adds a VMBus NIC with the interface's MAC address.
+3. Has GCS give that NIC the interface's addresses and routes in the guest.
+
+The pod's DNS comes from the resolv.conf CRI writes for the pod; set `dns_config` where the host's resolv.conf points at a local stub (127.0.0.53).
 
 The shim and the snapshotter log to containerd's log and `ctrd/lcow/snapshotter.log`.
 

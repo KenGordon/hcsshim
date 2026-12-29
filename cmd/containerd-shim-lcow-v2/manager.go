@@ -199,6 +199,7 @@ func (m *shimManager) Stop(ctx context.Context, id string) (resp shim.StopStatus
 	if err := terminateVM(ctx, fmt.Sprintf("%s@vm", id)); err != nil {
 		return resp, err
 	}
+	removeShimSocket(ctx, id)
 
 	resp = shim.StopStatus{
 		ExitedAt: time.Now(),

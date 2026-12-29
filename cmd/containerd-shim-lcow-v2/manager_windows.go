@@ -54,6 +54,10 @@ func prepareServe(_ context.Context, ns, id string) (address, socketArg string, 
 	return address, address, waitReady, cleanup, nil
 }
 
+// removeShimSocket does nothing: the serve process's named pipe goes away
+// with it.
+func removeShimSocket(context.Context, string) {}
+
 // terminateVM attempts to find the HCS system vmID and terminate it.
 func terminateVM(ctx context.Context, vmID string) error {
 	// Attempt to find the hcssystem for this bundle and terminate it.
