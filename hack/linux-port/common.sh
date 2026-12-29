@@ -26,9 +26,19 @@ LP_LOCAL_OUT=${LP_LOCAL_OUT:-$LP_ROOT/out/linux-port}
 # Pinned inputs. GO_VERSION must equal the `go` directive in go.mod.
 LP_GO_VERSION=1.26.8
 LP_GO_SHA256=d0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b
+
+# Guest base rootfs for `make all`: azl3 (default) or alpine.
+LP_BASE=${LP_BASE:-azl3}
+# Azure Linux 3.0 packages for the base. Mirrors parma-azure's
+# internal/linux/azurelinux-build-config/packagelists/utilityvm-base-packages.json.
+# Guest tools: runc (moby-runc), mkfs.ext4/mkfs.xfs, cryptsetup, udhcpc and
+# /bin/sh (busybox), mount.cifs (cifs-utils), keyctl (keyutils).
+LP_AZL3_PACKAGES="azurelinux-release tzdata busybox cryptsetup xfsprogs e2fsprogs moby-runc cifs-utils keyutils"
+# Alpine minirootfs base (boot/GCS smoke testing only; no runc).
 LP_ALPINE_URL=https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz
 LP_ALPINE_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53
-# Azure Linux 3 packages needed to run `make all`.
+
+# Azure Linux 3 packages on the build host needed to run `make all`.
 LP_PACKAGES="gcc binutils glibc-devel glibc-static kernel-headers make git file tar gzip cpio"
 
 if [[ ! -r "$LP_SSH_CONFIG" ]]; then
