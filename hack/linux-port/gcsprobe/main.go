@@ -1,0 +1,206 @@
+// gcsprobe is a minimal Linux host-side GCS bridge probe for the Linux-host
+// port. It listens on an OpenVMM hybrid-vsock Unix socket for the guest's GCS
+// bridge connection and runs the same cold-start sequence as the Windows host
+// (internal/gcs GuestConnection.connect): NegotiateProtocol, then Create and
+// Start on the null container when the guest asks for them.
+//
+// It is a bring-up tool, not the host implementation; it reuses only the wire
+// types in internal/gcs/prot.
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"time"
+
+	"github.com/Microsoft/hcsshim/internal/gcs/prot"
+)
+
+const (
+	protocolVersion = 4
+	nullContainerID = "00000000-0000-0000-0000-000000000000"
+)
+
+// hvsockServiceID returns the Hyper-V socket service GUID for a vsock port,
+// which OpenVMM appends to --vmbus-vsock-path to name the host Unix socket.
+func hvsockServiceID(port uint32) string {
+	return fmt.Sprintf("%08x-facb-11e6-bd58-64006a7986d3", port)
+}
+
+type conn struct {
+	rw     io.ReadWriter
+	nextID int64
+}
+
+func (c *conn) rpc(proc prot.RPCProc, req, resp interface{}) (time.Duration, error) {
+	c.nextID++
+	id := c.nextID
+	var buf bytes.Buffer
+	var h [prot.HdrSize]byte
+	binary.LittleEndian.PutUint32(h[prot.HdrOffType:], uint32(prot.MsgType(proc)|prot.MsgTypeRequest))
+	binary.LittleEndian.PutUint64(h[prot.HdrOffID:], uint64(id))
+	buf.Write(h[:])
+	if err := json.NewEncoder(&buf).Encode(req); err != nil {
+		return 0, err
+	}
+	binary.LittleEndian.PutUint32(buf.Bytes()[prot.HdrOffSize:], uint32(buf.Len()))
+	start := time.Now()
+	if _, err := buf.WriteTo(c.rw); err != nil {
+		return 0, fmt.Errorf("write %s: %w", proc, err)
+	}
+	for {
+		typ, rid, body, err := readMessage(c.rw)
+		if err != nil {
+			return 0, fmt.Errorf("read %s response: %w", proc, err)
+		}
+		if typ&prot.MsgTypeMask != prot.MsgTypeResponse || rid != id {
+			log.Printf("ignoring %s id=%d: %s", typ, rid, body)
+			continue
+		}
+		if prot.RPCProc(typ&^prot.MsgTypeMask) != proc {
+			return 0, fmt.Errorf("response type %s for %s", typ, proc)
+		}
+		log.Printf("%s response (%s): %s", proc, time.Since(start), bytes.TrimSpace(body))
+		if err := json.Unmarshal(body, resp); err != nil {
+			return 0, fmt.Errorf("decode %s response: %w", proc, err)
+		}
+		return time.Since(start), nil
+	}
+}
+
+func readMessage(r io.Reader) (prot.MsgType, int64, []byte, error) {
+	var h [prot.HdrSize]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		return 0, 0, nil, err
+	}
+	typ := prot.MsgType(binary.LittleEndian.Uint32(h[prot.HdrOffType:]))
+	n := binary.LittleEndian.Uint32(h[prot.HdrOffSize:])
+	id := int64(binary.LittleEndian.Uint64(h[prot.HdrOffID:]))
+	if n < prot.HdrSize || n > prot.MaxMsgSize {
+		return 0, 0, nil, fmt.Errorf("invalid message size %d", n)
+	}
+	b := make([]byte, n-prot.HdrSize)
+	if _, err := io.ReadFull(r, b); err != nil {
+		return 0, 0, nil, err
+	}
+	return typ, id, b, nil
+}
+
+func checkResult(proc prot.RPCProc, r *prot.ResponseBase) error {
+	if r.Result != 0 {
+		return fmt.Errorf("%s failed: result 0x%08x: %s", proc, uint32(r.Result), r.ErrorMessage)
+	}
+	return nil
+}
+
+func run(prefix string, timeout, hold time.Duration) error {
+	path := prefix + "_" + hvsockServiceID(prot.LinuxGcsVsockPort)
+	_ = os.Remove(path)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	// OpenVMM runs as root; the socket only needs to be reachable by it.
+	if err := os.Chmod(path, 0o600); err != nil {
+		return err
+	}
+	log.Printf("listening for GCS bridge on %s", path)
+	if err := l.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	uc, err := l.AcceptUnix()
+	if err != nil {
+		return fmt.Errorf("accept GCS bridge: %w", err)
+	}
+	defer uc.Close()
+	accepted := time.Now()
+	log.Printf("GCS bridge connected")
+	if err := uc.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	c := &conn{rw: uc}
+
+	var neg prot.NegotiateProtocolResponse
+	if _, err := c.rpc(prot.RPCNegotiateProtocol, &prot.NegotiateProtocolRequest{
+		RequestBase:    prot.RequestBase{ContainerID: nullContainerID},
+		MinimumVersion: protocolVersion,
+		MaximumVersion: protocolVersion,
+	}, &neg); err != nil {
+		return err
+	}
+	if err := checkResult(prot.RPCNegotiateProtocol, &neg.ResponseBase); err != nil {
+		return err
+	}
+	if neg.Version != protocolVersion {
+		return fmt.Errorf("negotiated version %d, want %d", neg.Version, protocolVersion)
+	}
+	caps, _ := json.Marshal(neg.Capabilities)
+	log.Printf("negotiated protocol v%d; os=%q capabilities=%s", neg.Version, neg.Capabilities.RuntimeOsType, caps)
+
+	if neg.Capabilities.SendHostCreateMessage {
+		var resp prot.ResponseBase
+		if _, err := c.rpc(prot.RPCCreate, &prot.ContainerCreate{
+			RequestBase:     prot.RequestBase{ContainerID: nullContainerID},
+			ContainerConfig: prot.AnyInString{Value: &prot.UvmConfig{SystemType: "Container"}},
+		}, &resp); err != nil {
+			return err
+		}
+		if err := checkResult(prot.RPCCreate, &resp); err != nil {
+			return err
+		}
+		if neg.Capabilities.SendHostStartMessage {
+			var resp prot.ResponseBase
+			if _, err := c.rpc(prot.RPCStart, &prot.RequestBase{ContainerID: nullContainerID}, &resp); err != nil {
+				return err
+			}
+			if err := checkResult(prot.RPCStart, &resp); err != nil {
+				return err
+			}
+		}
+	}
+	log.Printf("GCS cold start complete %s after connect", time.Since(accepted))
+
+	if hold > 0 {
+		// Keep the bridge open, logging any guest notifications.
+		_ = uc.SetDeadline(time.Now().Add(hold))
+		for {
+			typ, id, b, err := readMessage(uc)
+			if err != nil {
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() {
+					break
+				}
+				// The VM shutting down closes the bridge; the cold start already passed.
+				log.Printf("bridge closed during hold: %v", err)
+				break
+			}
+			log.Printf("guest message %s id=%d: %s", typ, id, bytes.TrimSpace(b))
+		}
+	}
+	return nil
+}
+
+func main() {
+	prefix := flag.String("vsock-path", "", "OpenVMM --vmbus-vsock-path prefix")
+	timeout := flag.Duration("timeout", 60*time.Second, "bound for the guest to connect and for each response")
+	hold := flag.Duration("hold", 0, "keep the bridge open this long after cold start")
+	flag.Parse()
+	log.SetFlags(log.Ltime | log.Lmicroseconds)
+	if *prefix == "" {
+		log.Fatal("-vsock-path is required")
+	}
+	if err := run(*prefix, *timeout, *hold); err != nil {
+		log.Printf("FAIL: %v", err)
+		os.Exit(1)
+	}
+	log.Printf("PASS")
+}

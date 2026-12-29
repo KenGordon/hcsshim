@@ -12,6 +12,8 @@
 #   LP_BOOT_SECONDS   how long to let the guest run before quitting (30)
 #   LP_BOOT_CPUS / LP_BOOT_MEMORY_MB   (2 / 1024)
 #   LP_INIT_ARGS      arguments for hcsshim /init after `--`
+#   LP_GCS_PROBE      1 (default) to run gcsprobe on the GCS bridge socket;
+#                     needs VMBus vsock (the default LP_OPENVMM_ARGS). 0 disables.
 #   LP_OPENVMM_ARGS   extra OpenVMM arguments (word-split); "@RUN" is replaced
 #                     with the remote run directory. Default enables Hyper-V
 #                     enlightenments and VMBus, and relays guest hvsock
@@ -40,11 +42,12 @@ cpus=${LP_BOOT_CPUS:-2}
 mem=${LP_BOOT_MEMORY_MB:-1024}
 # Skip hcsshim's usual `-e 1 /bin/vsockexec -e 109` wrapper so gcs logs to the
 # console, and disable time sync: OpenVMM exposes no Hyper-V PTP clock, and
-# gcs exits if it cannot find one. Without a host listener gcs keeps retrying
-# its bridge connection on vsock port 0x40000000.
+# gcs exits if it cannot find one. gcs dials the host bridge on vsock port
+# 0x40000000; gcsprobe answers it unless LP_GCS_PROBE=0.
 init_args=${LP_INIT_ARGS:-/bin/gcs -v4 -log-format text -loglevel debug -disable-time-sync}
 openvmm_args=${LP_OPENVMM_ARGS---hv --vmbus-vsock-path @RUN/vsock}
 cmdline="console=ttyS0,115200 panic=-1 rdinit=/init -- $init_args"
+probe=${LP_GCS_PROBE:-1}
 
 run=$(date -u +%Y%m%dT%H%M%SZ)
 dest="$LP_LOCAL_OUT/boot/$run"
@@ -64,11 +67,19 @@ if [[ "$remote_vmm" != "$LP_OPENVMM_SHA256" ]]; then
         "$LP_REMOTE_DIR" < "$LP_OPENVMM"
 fi
 lp_remote 'cat > "$HOME/$1/boot/runs/$2/initrd.img"' "$LP_REMOTE_DIR" "$run" < "$initrd"
+if [[ "$probe" == 1 ]]; then
+    echo "==> building gcsprobe"
+    mkdir -p "$LP_LOCAL_OUT/bin"
+    (cd "$LP_ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+        -o "$LP_LOCAL_OUT/bin/gcsprobe" ./hack/linux-port/gcsprobe)
+    lp_remote 'f=$HOME/$1/boot/bin/gcsprobe; cat > "$f.tmp" && chmod 0755 "$f.tmp" && mv "$f.tmp" "$f"' \
+        "$LP_REMOTE_DIR" < "$LP_LOCAL_OUT/bin/gcsprobe"
+fi
 
 echo "==> booting for ${seconds}s on $LP_SSH_HOST"
 set +e
 lp_remote '
-dir=$HOME/$1/boot/runs/$2 kernel=$3 seconds=$4 cpus=$5 mem=$6 cmdline=$7 extra=${8//@RUN/$HOME/$1/boot/runs/$2}
+dir=$HOME/$1/boot/runs/$2 kernel=$3 seconds=$4 cpus=$5 mem=$6 cmdline=$7 extra=${8//@RUN/$HOME/$1/boot/runs/$2} probe=$9
 [[ $kernel == /* ]] || kernel=$HOME/$1/$kernel
 kernel=$(readlink -f "$kernel")
 [[ -f $kernel ]] || { echo "error: guest kernel $3 not found on host; run fetch-kernel.sh" >&2; exit 1; }
@@ -77,6 +88,13 @@ cd "$dir"
 echo "kernel: $kernel sha256=$(sha256sum "$kernel" | cut -d" " -f1)" > run-info.txt
 echo "cmdline: $cmdline" >> run-info.txt
 echo "openvmm-extra-args: $extra" >> run-info.txt
+probe_pid=
+if [[ $probe == 1 ]]; then
+    "$HOME/$1/boot/bin/gcsprobe" -vsock-path "$dir/vsock" -timeout "${seconds}s" -hold "$((seconds + 5))s" \
+        > probe.log 2>&1 &
+    probe_pid=$!
+    sleep 0.5
+fi
 start=$(date +%s)
 # REPL on stdin: keep it open for $seconds, then ask OpenVMM to quit.
 { sleep "$seconds"; echo quit; sleep 10; } |
@@ -94,12 +112,17 @@ start=$(date +%s)
         > openvmm.log 2>&1
 rc=$?
 echo "openvmm-exit: $rc after $(( $(date +%s) - start ))s" >> run-info.txt
+if [[ -n $probe_pid ]]; then
+    kill "$probe_pid" 2>/dev/null || true
+    wait "$probe_pid" || true
+    echo "gcsprobe: $(tail -1 probe.log)" >> run-info.txt
+fi
 sudo -n chown "$(id -u):$(id -g)" serial.log 2>/dev/null || true
-' "$LP_REMOTE_DIR" "$run" "$LP_GUEST_KERNEL" "$seconds" "$cpus" "$mem" "$cmdline" "$openvmm_args"
+' "$LP_REMOTE_DIR" "$run" "$LP_GUEST_KERNEL" "$seconds" "$cpus" "$mem" "$cmdline" "$openvmm_args" "$probe"
 set -e
 
 echo "==> fetching logs to $dest"
-lp_remote 'cd "$HOME/$1/boot/runs/$2" && tar -cf - run-info.txt openvmm.log serial.log 2>/dev/null' \
+lp_remote 'cd "$HOME/$1/boot/runs/$2" && tar -cf - run-info.txt openvmm.log serial.log $(ls probe.log 2>/dev/null)' \
     "$LP_REMOTE_DIR" "$run" | tar -xf - -C "$dest" || true
 lp_remote 'rm -f "$HOME/$1/boot/runs/$2/initrd.img"' "$LP_REMOTE_DIR" "$run"
 {

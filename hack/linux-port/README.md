@@ -34,6 +34,8 @@ The guest kernel is Azure Linux 3.0's standard `kernel` package (`fetch-kernel.s
 
 With VMBus enabled, OpenVMM relays a guest Hyper-V socket connection to service GUID `G` to the Unix socket `<vsock-path>_<G>`. For the GCS bridge (vsock port `0x40000000`) that is `vsock_40000000-facb-11e6-bd58-64006a7986d3`.
 
+OpenVMM connects to an existing listener; it does not create one. Unless `LP_GCS_PROBE=0`, the script cross-builds `gcsprobe/` on the Mac, copies it to the host, and starts it on the bridge socket before booting. The probe plays the host's role in the GCS bridge cold start: NegotiateProtocol v4, then Create and Start on the null container if the guest asks for them. The Linux GCS asks for neither. The probe then keeps the bridge open until the VM quits. Its result appears as the `gcsprobe:` line in `run-info.txt`, and the full log is in `probe.log`. It uses only the wire types in `internal/gcs/prot`, which now build on every OS.
+
 `build-initrd.sh` passes extra arguments to `make`, for example `build-initrd.sh DEV_BUILD=1`.
 
 ## Guest base rootfs
