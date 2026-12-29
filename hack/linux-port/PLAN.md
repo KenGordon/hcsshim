@@ -1,0 +1,132 @@
+# Working plan: Linux-hosted hcsshim for C-ACI
+
+Working plan for the `linux-port` branch. It reflects what the companion UVM boot harness (`uvmtester`, a private repo) has already established and what is left. Internal-only details (host access, internal repositories) are kept out of this file.
+
+## Goal and invariants
+
+Run C-ACI confidential containers on a Linux L1 host, starting from the `KenGordon/hcsshim` fork (this repo, branch `linux-port`) and converging upstream into `microsoft/hcsshim`.
+
+- Reuse the existing C-ACI UVM guest, GCS (`cmd/gcs`, `internal/guest`) and guest-side container implementation as far as possible.
+- **CCE policy schema, fragments, semantics, enforcement and trust boundaries do not change** (`pkg/securitypolicy`, `internal/regopolicyinterpreter`). No Linux-only policy dialect. This is checked at every stage, not at the end.
+- Linux-specific differences are limited to VM launch, kernel config, drivers/devices, host↔guest transport and attestation plumbing.
+- Deferred: ContainerPlat snapshotter/image preparation, VM snapshot/restore, production hardening.
+- Target Linux L1 uses **MSHV**. KVM is acceptable only for separate, explicitly opted-in bare-metal development and must never be a fallback on the MSHV path.
+
+## What `uvmtester` already provides
+
+`uvmtester` (branch `main` at `4c5da99`) is a native-API UVM boot harness with independent per-platform backends. Its `AGENTS.md` and `docs/PLAN.md` govern work in that repo.
+
+| Backend | Status | Relevance here |
+| --- | --- | --- |
+| `windows-hcs/` (Go) | AMD64 kernel-direct non-SNP: 2 boots + negative/timeout/interrupt/listener cases passed on WS2025 26100.34034. Default HCS doc + verbatim `-config` mode; COM1 nonce readiness; separate hvsock listener. | Reference for what HCS does for the LCOW UVM today; source of the HCS→Linux field mapping. |
+| `linux-mshv/` (Go) | **Cloud Hypervisor v52 on MSHV** (ADR 0001), Azure Linux 3 L1 kernel `6.18.58.mshv7-1.azl3`, `Standard_DC8as_cc_v6`, standard security. PVH `vmlinux.bin` (`kernel-uvm`) + Alpine initramfs: 2 cold boots, initrd substitution, serial off, boot/readiness timeouts, SIGINT, forced SIGKILL cleanup, listen-only all passed. `strace` shows `/dev/mshv` only. | **Milestone 1 of the original plan is substantially met, but with Cloud Hypervisor rather than OpenVMM.** |
+| `macos-vz/` (Swift) | ARM64 boot passed on Apple silicon. | Not on the C-ACI path. |
+| `linux-kvm/` | Not implemented. | Optional dev convenience only. |
+
+Not yet done there: ARM64, SNP, hvsocket/vsock, disks, firmware/UEFI/IGVM, the 100-cycle reliability gate, and booting any hcsshim-built guest.
+
+### OpenVMM on MSHV — accepted 2026-12-29 (uvmtester `4f68f72`, merged to `main` as `4c5da99`)
+
+- `uvmtester-mshv -vmm openvmm -openvmm <bin>` (ADR 0003, `docs/phase4b-checklist.md`, `howto/linux-mshv.md`). Cloud Hypervisor remains that tool's default.
+- OpenVMM pinned to upstream `ea38b80128a452a59406815d2c9ae8f880e263b8`, CI run `50183106270`, artifact `x64-linux-musl-openvmm` (sha256 `46b7dc65…2c2`; the glibc build needs 2.39, the L1 has 2.38). Get it with `gh run download 50183106270 -R microsoft/openvmm -n x64-linux-musl-openvmm`; CI artifacts expire, so pin and rebuild the same revision if needed.
+- Launch: `--hypervisor mshv --single-process --paused`, direct ELF `--kernel` + `--initrd` + `--cmdline`, `--processors`, `--memory`, COM1 to file or `--com1 listen=<socket>`; the harness drives the **stdin REPL** (`resume`, `shutdown -a`, `quit`) and matches pinned REPL events. That is a version-specific CLI contract, **not a stable RPC API** — hcsshim must not build on it (see M4.2).
+- Passed on the L1: 2 cold boots, initrd substitution, serial off, bad config/kernel, start/readiness timeouts, SIGINT, SIGSTOP+SIGKILL cleanup, host lock, listen-only; CHV regression still passes. Kernel used: `kernel-uvm` `vmlinux.bin` (`bdcd8a71…f82`) + Alpine initramfs.
+- Not covered: VMBus devices, hvsocket, disks, UEFI/IGVM, SNP, workload protocol.
+
+## Test hosts
+
+Use the existing uvmtester Azure L1s; don't provision new ones for this work. Host names and access details are kept locally, outside any repo.
+
+| Host | Use here | Facts checked 2026-12-29 |
+| --- | --- | --- |
+| Linux L1: Azure Linux 3.0 AMD64, `Standard_DC8as_cc_v6` | All Linux-host / OpenVMM / MSHV runs | kernel `6.18.58.mshv7-1.azl3`; `/dev/mshv` root 0600; `/dev/kvm` absent; 8 vCPU, 30 GiB RAM; `cloud-hypervisor` and `kernel-uvm` present. No Go or C toolchain by default (`hack/linux-port/setup-host.sh` installs one). Stage the OpenVMM binary for each session. |
+| Windows host: WS2025 26100.34034 AMD64 | Windows reference runs: the same hcsshim guest under HCS, for comparing behavior and policy decisions (M2.7, M4.4) | Hyper-V enabled; no Go/SDK on host (cross-compile) |
+
+Rules inherited from uvmtester: build and test scripts must not install packages or change host config; put installs in a separate, explicitly run setup step, and only after the owner agrees. Runs that use `/dev/mshv` need sudo. One VM runner at a time per host. Don't commit raw serial, syscall traces or host-sensitive data.
+
+## Deltas from the original plan
+
+1. **OpenVMM first for hcsshim (D1, owner decision 2026-12-29).** Rationale: the OpenVMM and hcsshim teams overlap; OpenVMM implements Hyper-V-style devices hcsshim already relies on (VMBus, hvsocket, VMBus SCSI, etc.), so the guest and hcsshim need fewer changes than with CHV's virtio-only model; it is less mature but easier to influence. Cloud Hypervisor stays as the proven baseline and fallback/comparison, not the target. Do not build a portable VMM abstraction in hcsshim; keep new host code in a narrow OpenVMM-specific package.
+2. **Milestone 1 is owned outside this workspace.** The OpenVMM backend and the 100-boot option are being implemented in uvmtester by the owner / another agent. Here we consume that work, not duplicate it.
+3. **The real next step is booting the hcsshim-built guest** (`init` + `gcs` initrd) under uvmtester's OpenVMM backend on MSHV and getting the GCS bridge to connect.
+4. Upstream-style hcsshim changes start only once a hcsshim guest boots and talks to a host over vsock on Linux.
+
+## Key technical facts that shape the work
+
+- Guest→host connectivity is plain `AF_VSOCK` to `VMADDR_CID_HOST`: GCS dials `prot.LinuxGcsVsockPort` (`internal/guest/transport/vsock.go`, `cmd/gcs/main.go`); `init/init.c` also uses vsock for stdio (`vsockexec`) and entropy seeding, and loads `hv_sock`/`hv_netvsc` etc. On Hyper-V that's hv_sock over VMBus. **If OpenVMM exposes VMBus hvsocket on Linux/MSHV, the existing guest kernel and userspace may work unchanged** — a key thing to verify early. Otherwise (and always for CHV) it's virtio-vsock (CHV hybrid vsock: host Unix socket `<path>_<port>`), needing `vmw_vsock_virtio_transport` in the guest kernel and an `init.c` module list that tolerates absent Hyper-V modules.
+- Similarly, hcsshim attaches layers/scratch via VMBus SCSI and may use VPMem/Plan9/vPCI; check which OpenVMM supports on Linux hosts before assuming a virtio-blk redesign.
+- Host side, GCS speaks the bridge protocol in `internal/gcs` (Windows-only build today, `//go:build windows`) over an hvsock listener in `internal/uvm`. The Linux host needs a vsock listener and a build of `internal/gcs` without Windows deps.
+- Guest artifacts come from `hcsshim` `make all` (`BASE=<rootfs tar>` → `out/initrd.img`, `out/rootfs.tar.gz`); SNP/dm-verity variants from `Makefile.bootfiles`. Kernel must be PVH-bootable (CHV) or whatever OpenVMM requires.
+- hcsshim Linux CI already runs `internal/guest/...`, `internal/regopolicyinterpreter/...`, `-tags=rego ./pkg/securitypolicy/...` — these are the policy-invariant regression set.
+
+## Milestones
+
+Each milestone: one bounded branch/PR, offline tests + real-host evidence, two review loops (uvmtester convention). Never claim a host run that didn't happen; mark `not_run`.
+
+### M1 — uvmtester OpenVMM baseline (repo: `uvmtester`; owned by Ken / separate agent)
+Tracked here only as a dependency; check its evidence before starting M2.
+- [x] M1.1 OpenVMM backend boots a guest on the MSHV L1 (`kernel-uvm` ELF + Alpine initramfs; serial readiness, bounded cleanup, no `/dev/kvm`). Done in uvmtester `4f68f72`.
+- [ ] M1.2 100-consecutive-boot option and evidence (OpenVMM; CHV for comparison). Owner is adding this.
+- [ ] M1.3 Needed next from uvmtester for M2 (request if not planned): a host↔guest socket channel (hvsocket preferred, else virtio-vsock) with a host listener, a disk attachment (VMBus SCSI preferred), and possibly a bzImage/UEFI boot mode. Today the OpenVMM dialect accepts only kernel/initrd/cmdline/cpus/memory/serial.
+
+What M1 taught us: OpenVMM on Linux/MSHV works through the CLI and REPL with a direct ELF boot. Which VMBus devices (hvsocket, SCSI, VPMem) and boot modes (bzImage, UEFI, IGVM) work on MSHV is still unknown; M2.2 must answer this.
+
+### M2 — Boot the hcsshim guest under uvmtester/OpenVMM on MSHV (non-confidential)
+Can start in parallel with M1 (artifact build and inventory need no OpenVMM runner).
+- [x] M2.1 Build `out/initrd.img` from this repo (branch `linux-port`). **Done 2026-12-29:** `hack/linux-port/` scripts (commit `ba9da9a`) run from the Mac. `setup-host.sh` installs `gcc binutils glibc-devel glibc-static kernel-headers make git …` via tdnf, plus Go 1.26.8 under `~/hcsshim-linux-port/toolchain` on the Linux L1. `build-initrd.sh` pushes a copy of the checkout, runs `make all` with Alpine 3.25.1 minirootfs as `BASE`, and fetches the outputs to `out/linux-port/<ts>-<commit>/`. First build from `e49b8cd`: `initrd.img` sha256 `798d0b37e4d8…c935` (14 MB), with static `/init`, `/bin/gcs` and `/bin/vsockexec`. Build host and cleanup rules: the VM is disposable, the Mac is the source of truth, nothing is edited remotely; `clean-host.sh [--caches]` removes remote state. Alpine base has no `runc`, which is enough for boot/GCS but not containers.
+  - **Base switched to Azure Linux 3.0 (commit `b42dc92`, default `LP_BASE=azl3`).** The base is built from Azure Linux 3.0 RPMs with `tdnf --installroot` on the L1, mirroring the internal C-ACI UVM build's base definition: packages `azurelinux-release tzdata busybox cryptsetup xfsprogs e2fsprogs moby-runc cifs-utils keyutils`, then the `remove-unused-files.sh` and `symlink-busybox.sh` steps. Built with `USR_MERGED_ROOTFS=1 GO_BUILD_TAGS=rego`, as the C-ACI build does. The full from-source Azure Linux build is deliberately not used. First build: 69 packages, `initrd.img` 42 MB, sha256 `f2839f1f…fc4` Package versions come from the live repos (recorded in `base-packages.txt`). `LP_BASE=alpine` is kept for smoke tests.
+- [ ] M2.2 (partly answered by M2.4, see below) Inventory OpenVMM on Linux/MSHV against what hcsshim's LCOW path uses today (from `internal/uvm/create_lcow.go` and the HCS document uvmtester's `windows-hcs` builds): boot mode, VMBus, hvsocket, SCSI, VPMem, Plan9/VSMB, vPCI, COM ports, memory/CPU options. Output: a table of supported / missing / needs-different-design.
+- [x] M2.3 Choose the guest kernel. **Interim choice: Azure Linux 3.0 `kernel` package** (6.6.165.2-1.azl3 bzImage, staged by `hack/linux-port/fetch-kernel.sh`). It builds in `HYPERV_VSOCKETS/STORAGE/NET/UTILS`, `SERIAL_8250` and `SEV_GUEST`; dm-verity is a module. `kernel-uvm` was rejected: it has `CONFIG_HYPERV=y` but no `HYPERV_VSOCKETS`, storage or net drivers. The C-ACI kernel (built from an internal kernel repository with a C-ACI 6.18 config) has the same Hyper-V drivers and is the target for SNP/M3 (D3).
+- [x] M2.4 Boot the hcsshim guest under OpenVMM on MSHV. **Done 2026-12-29** with `hack/linux-port/boot-openvmm.sh` (commit `4cdedd9`); uvmtester lacks the needed features (tracked in uvmtester's `missing-for-hcsshim.md`). Findings:
+  - OpenVMM `--hv` on MSHV: Hyper-V enlightenments and VMBus 5.3 work; `hv_storvsc`, `hv_netvsc`, `hv_utils`, `hv_sock` bind. OpenVMM direct-boots the bzImage.
+  - GCS needs `-disable-time-sync` (no Hyper-V PTP clock under OpenVMM). This is a gap to fix in OpenVMM or to handle in the host config.
+  - GCS's bridge dial (vsock port `0x40000000`) reaches OpenVMM's hvsock relay, which connects to Unix socket `<--vmbus-vsock-path>_40000000-facb-11e6-bd58-64006a7986d3`. **The hcsshim guest needs no code change to reach a Linux host.** This answers D2 for now: hvsocket over VMBus works.
+  - Open: OpenVMM warns `virt_mshv: dropping sint message … ObjectInUse` during VMBus offers on MSHV.
+- [ ] M2.4 follow-up, on standby: **fresh C-ACI kernel build**, for when the Azure Linux package kernel isn't enough (SNP, kernel parity with C-ACI, missing drivers). Follow the internal C-ACI recipe:
+  - **Source:** clone the internal kernel repository on the **Mac** (credentials stay local), then push a copy to the L1 like the hcsshim source. Confirm the branch that matches the 6.18 config before use.
+  - **Build:** `cp <config> .config && make -j$(nproc)` on the L1. Needs `flex bison bc elfutils-libelf-devel openssl-devel` added to `setup-host.sh`.
+  - **Debug changes:** the 6.18 config disables `SERIAL_8250`; enable `SERIAL_8250` and `SERIAL_8250_CONSOLE` for debug builds.
+  - **First test:** boot the resulting `vmlinux` (ELF) with **uvmtester** (`-vmm openvmm`, its smoke initramfs), which accepts ELF kernels today, before booting it with the hcsshim initrd.
+- [x] M2.5 GCS bridge handshake from the Linux host (`a10dded`). `hack/linux-port/gcsprobe` (uses only `internal/gcs/prot`, now untagged along with `internal/hcs/schema1`) listens on `<vsock-path>_40000000-facb-11e6-bd58-64006a7986d3`. `boot-openvmm.sh` starts it before OpenVMM. GCS connects about 2 s after boot, and NegotiateProtocol v4 returns `RuntimeOsType: Linux`, schema 2.1 and the guest-defined capabilities. The guest requests no host Create or Start. The bridge stays up until the VM quits. Passed in three runs.
+- [ ] M2.6 Record every guest change needed. Prefer kernel/config or OpenVMM changes over guest code changes; any guest change must be upstreamable and Hyper-V-neutral. Feature gaps in OpenVMM become issues/PRs upstream there.
+- [ ] M2.7 (comparison, optional) Repeat M2.4 under the CHV backend to quantify how much would differ with a virtio-only VMM.
+
+### M3 — Confidential boot (SNP) on Linux L1/MSHV
+- [ ] M3.1 Inventory SNP support on the L1 (MSHV caps, OpenVMM IGVM loading on MSHV, needed L1 SKU/security type). If OpenVMM cannot do SNP on Linux/MSHV in a reasonable timeframe, revisit D1.
+- [ ] M3.2 Boot the C-ACI SNP guest (`Makefile.bootfiles` IGVM/verity variants) and fetch an SNP report in-guest (`internal/tools/snp-report`). Compare measurement with Windows-hosted launch of the same artifacts; document any differences and why.
+- [ ] M3.3 Serial policy for confidential mode (may be off); readiness via vsock.
+
+### M4 — Linux host port in hcsshim (this repo)
+- [ ] M4.1 Make `internal/gcs` (host-side bridge client) and protocol packages build for `linux` without changing wire protocol; move Windows-only pieces behind `windows` build tags. Lint with `GOOS=linux` and `windows`.
+- [ ] M4.2 Add a Linux VM-launch package for OpenVMM (narrow, VMM-specific; not an HCS emulation layer). Do **not** drive the interactive REPL that uvmtester uses. Use a supported management interface: check OpenVMM's ttrpc/gRPC VM service (what Kata's OpenVMM integration uses), and influence OpenVMM upstream where it's missing. Linux-host build tag naming must not be confused with `lcow` (which means Windows host).
+- [ ] M4.3 Linux `uvm`-equivalent: create/start/stop UVM, vsock bridge, add SCSI/virtio-blk layers, send the **unchanged** security policy and fragments to GCS.
+- [ ] M4.4 Policy conformance: run identical CCE policy inputs/fragments through Windows-hosted and Linux-hosted guests and compare allow/deny decisions; add as tests.
+
+### M5 — Container lifecycle and containerd
+- [ ] M5.1 Run a C-ACI-style container from pre-prepared layer disks (no snapshotter) end-to-end via a test harness.
+- [ ] M5.2 Linux containerd shim (Sandbox + Task APIs, modelled on `cmd/containerd-shim-lcow-v2` structure) and create/start/exec/kill/delete/cleanup tests.
+
+### M6 — Upstream convergence
+- [ ] Linux CI jobs, small reviewable PRs to `microsoft/hcsshim`, cross-platform policy conformance in CI.
+
+### Deferred
+Snapshotter, image-preparation pipeline, VM snapshot/restore, live migration, production hardening.
+
+## Open decisions
+
+| ID | Question | Inputs | Decide by |
+| --- | --- | --- | --- |
+| D1 | VMM for the hcsshim Linux host | **Decided: OpenVMM first**; CHV as baseline/fallback. Revisit only if M1/M2.2/M3.1 show a blocking gap. | Revisit at M3.1 |
+| D2 | hvsocket (VMBus) vs virtio-vsock | **Decided: hvsocket** via OpenVMM `--vmbus-vsock-path` (hybrid vsock to Unix sockets). The guest is unchanged and the bridge handshake works (M2.5). Revisit only if a Cloud Hypervisor backend is needed. | Done |
+| D3 | Guest kernel | Interim: Azure Linux 3.0 `kernel` (M2.3). For SNP: the C-ACI kernel; needs IGVM/UEFI path. | M3.2 |
+| D4 | Where the Linux host code lives (new `internal/` packages in hcsshim vs separate module) | Upstream maintainer feedback | Before M4 PRs |
+
+## References
+
+- OpenVMM: https://github.com/microsoft/openvmm ; Kata OpenVMM: https://github.com/kata-containers/kata-containers
+
+## Immediate next actions
+
+1. (Owner, `uvmtester`) M1.2 100-boot option.
+2. Serve log port 109 and entropy port 1 so the normal `-e 1 /bin/vsockexec -e 109` init arguments work. Then go beyond negotiation: send a ModifySettings or Create container request over the bridge (M4.1 groundwork: make `internal/gcs` build on Linux; `internal/cow` and `windows.Errno` in `bridge.go` are the blockers).
+3. Feed missing features into uvmtester's `missing-for-hcsshim.md` as they are found.
