@@ -22,9 +22,18 @@
 #                     UARTs (8250_core.nr_uarts=0) as confidential boots do, so
 #                     vsock is the only output
 #   LP_GCS_PROBE      1 (default) to run gcsprobe on the GCS bridge socket, plus
-#                     entropy on port 1 and logs from ports 2056 and 109
+#                     entropy on port 1 and logs from ports 2056 (stages),
+#                     2058 (guest kernel log) and 109 (GCS)
 #                     (vsock-<port>.log); needs VMBus vsock (the default
 #                     LP_OPENVMM_ARGS). 0 disables.
+#   LP_VM_API         cli (default): launch OpenVMM with command-line options
+#                     and stop it through its REPL.
+#                     vmservice: start OpenVMM as a ttrpc VM service
+#                     (--rpc path=...,transport=ttrpc) and have gcsprobe create,
+#                     resume and tear down the VM through it, as hcsshim will.
+#                     Needs LP_GCS_PROBE=1; ignores LP_OPENVMM_ARGS and serial.
+#   LP_SCSI_TEST      1 to hot-add and remove test disks after the cold start
+#                     (vmservice only)
 #   LP_OPENVMM_ARGS   extra OpenVMM arguments (word-split); "@RUN" is replaced
 #                     with the remote run directory. Default enables Hyper-V
 #                     enlightenments and VMBus, and relays guest hvsock
@@ -77,6 +86,13 @@ init)
     ;;
 esac
 probe=${LP_GCS_PROBE:-1}
+api=${LP_VM_API:-cli}
+case "$api" in
+cli | vmservice) ;;
+*) echo "error: LP_VM_API must be cli or vmservice" >&2; exit 1 ;;
+esac
+[[ "$api" == cli || "$probe" == 1 ]] || { echo "error: LP_VM_API=vmservice needs LP_GCS_PROBE=1" >&2; exit 1; }
+scsi_test=${LP_SCSI_TEST:-0}
 
 run=$(date -u +%Y%m%dT%H%M%SZ)
 dest="$LP_LOCAL_OUT/boot/$run"
@@ -118,7 +134,7 @@ fi
 echo "==> booting for ${seconds}s on $LP_SSH_HOST"
 set +e
 lp_remote '
-dir=$HOME/$1/boot/runs/$2 kernel=$3 seconds=$4 cpus=$5 mem=$6 cmdline=$7 extra=${8//@RUN/$HOME/$1/boot/runs/$2} probe=$9
+dir=$HOME/$1/boot/runs/$2 kernel=$3 seconds=$4 cpus=$5 mem=$6 cmdline=$7 extra=${8//@RUN/$HOME/$1/boot/runs/$2} probe=$9 api=${10} scsi_test=${11}
 [[ $kernel == /* ]] || kernel=$HOME/$1/$kernel
 kernel=$(readlink -f "$kernel")
 [[ -f $kernel ]] || { echo "error: guest kernel $3 not found on host; run fetch-kernel.sh" >&2; exit 1; }
@@ -126,12 +142,33 @@ vmm=$HOME/$1/boot/bin/openvmm
 cd "$dir"
 echo "kernel: $kernel sha256=$(sha256sum "$kernel" | cut -d" " -f1)" > run-info.txt
 echo "cmdline: $cmdline" >> run-info.txt
+probe_args=(-vsock-path "$dir/vsock" -timeout "${seconds}s" -entropy-port 1 -log-port 2056 -log-port 2058 -log-port 109 -log-dir "$dir")
+if [[ $api == vmservice ]]; then
+    echo "vm-api: vmservice" >> run-info.txt
+    start=$(date +%s)
+    sudo -n env -i PATH=/usr/bin:/bin HOME="$dir" XDG_CONFIG_HOME="$dir" XDG_DATA_HOME="$dir" \
+        timeout -k 5 "$((seconds * 2 + 60))" "$vmm" --rpc "path=$dir/vm.sock,transport=ttrpc" \
+        > openvmm.log 2>&1 < /dev/null &
+    vmm_pid=$!
+    scsi_flag=()
+    [[ $scsi_test == 1 ]] && scsi_flag=(-scsi-test)
+    sudo -n timeout -k 5 "$((seconds * 2 + 30))" "$HOME/$1/boot/bin/gcsprobe" "${probe_args[@]}" \
+        -hold "${seconds}s" -vmservice "$dir/vm.sock" \
+        -kernel "$kernel" -initrd "$dir/initrd.img" -cmdline "$cmdline" -cpus "$cpus" -memory-mb "$mem" \
+        "${scsi_flag[@]}" > probe.log 2>&1 || true
+    rc=0
+    wait "$vmm_pid" || rc=$?
+    echo "openvmm-exit: $rc after $(( $(date +%s) - start ))s" >> run-info.txt
+    sudo -n chown -R "$(id -u):$(id -g)" "$dir"
+    echo "gcsprobe: $(grep -E "PASS|FAIL" probe.log | tail -1)" >> run-info.txt
+    echo "gcsprobe-$(grep -m1 -o "stages: .*" probe.log || echo "stages: none")" >> run-info.txt
+    : > serial.log
+    exit 0
+fi
 echo "openvmm-extra-args: $extra" >> run-info.txt
 probe_pid=
 if [[ $probe == 1 ]]; then
-    "$HOME/$1/boot/bin/gcsprobe" -vsock-path "$dir/vsock" -timeout "${seconds}s" -hold "$((seconds + 5))s" \
-        -entropy-port 1 -log-port 2056 -log-port 109 -log-dir "$dir" \
-        > probe.log 2>&1 &
+    "$HOME/$1/boot/bin/gcsprobe" "${probe_args[@]}" -hold "$((seconds + 5))s" > probe.log 2>&1 &
     probe_pid=$!
     sleep 0.5
 fi
@@ -155,11 +192,11 @@ echo "openvmm-exit: $rc after $(( $(date +%s) - start ))s" >> run-info.txt
 if [[ -n $probe_pid ]]; then
     kill "$probe_pid" 2>/dev/null || true
     wait "$probe_pid" || true
-    echo "gcsprobe: $(tail -1 probe.log)" >> run-info.txt
+    echo "gcsprobe: $(grep -E "PASS|FAIL" probe.log | tail -1)" >> run-info.txt
     echo "gcsprobe-$(grep -m1 -o "stages: .*" probe.log || echo "stages: none")" >> run-info.txt
 fi
 sudo -n chown "$(id -u):$(id -g)" serial.log 2>/dev/null || true
-' "$LP_REMOTE_DIR" "$run" "$LP_GUEST_KERNEL" "$seconds" "$cpus" "$mem" "$cmdline" "$openvmm_args" "$probe"
+' "$LP_REMOTE_DIR" "$run" "$LP_GUEST_KERNEL" "$seconds" "$cpus" "$mem" "$cmdline" "$openvmm_args" "$probe" "$api" "$scsi_test"
 set -e
 
 echo "==> fetching logs to $dest"

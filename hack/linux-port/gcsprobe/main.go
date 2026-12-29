@@ -13,6 +13,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -105,13 +106,10 @@ func checkResult(proc prot.RPCProc, r *prot.ResponseBase) error {
 	return nil
 }
 
-func run(prefix string, timeout, hold time.Duration) error {
-	l, err := listenHybrid(prefix, prot.LinuxGcsVsockPort)
-	if err != nil {
-		return err
-	}
-	defer l.Close()
-	log.Printf("listening for GCS bridge on %s", l.Addr())
+// serveBridge accepts the guest's GCS bridge connection on l, runs the cold
+// start and then holds the bridge open. During the hold, during (if set) runs
+// alongside; its error fails the probe.
+func serveBridge(l *net.UnixListener, timeout, hold time.Duration, during func() error) error {
 	if err := l.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err
 	}
@@ -167,6 +165,12 @@ func run(prefix string, timeout, hold time.Duration) error {
 	}
 	log.Printf("GCS cold start complete %s after connect", time.Since(accepted))
 
+	duringErr := make(chan error, 1)
+	if during != nil {
+		go func() { duringErr <- during() }()
+	} else {
+		duringErr <- nil
+	}
 	if hold > 0 {
 		// Keep the bridge open, logging any guest notifications.
 		_ = uc.SetDeadline(time.Now().Add(hold))
@@ -184,10 +188,17 @@ func run(prefix string, timeout, hold time.Duration) error {
 			log.Printf("guest message %s id=%d: %s", typ, id, bytes.TrimSpace(b))
 		}
 	}
-	return nil
+	return <-duringErr
 }
 
+var exitCode int
+
 func main() {
+	probeMain()
+	os.Exit(exitCode)
+}
+
+func probeMain() {
 	prefix := flag.String("vsock-path", "", "OpenVMM --vmbus-vsock-path prefix")
 	timeout := flag.Duration("timeout", 60*time.Second, "bound for the guest to connect and for each response")
 	hold := flag.Duration("hold", 0, "keep the bridge open this long after cold start")
@@ -195,6 +206,14 @@ func main() {
 	logDir := flag.String("log-dir", ".", "directory for vsock-<port>.log files")
 	var logPorts portList
 	flag.Var(&logPorts, "log-port", "record a vsockexec text stream from this vsock port (repeatable; for example 2056, 109)")
+	var vo vmOptions
+	flag.StringVar(&vo.rpc, "vmservice", "", "create the VM through the OpenVMM ttrpc VM service at this socket instead of expecting an already started VM")
+	flag.StringVar(&vo.kernel, "kernel", "", "guest kernel (with -vmservice)")
+	flag.StringVar(&vo.initrd, "initrd", "", "guest initrd (with -vmservice)")
+	flag.StringVar(&vo.cmdline, "cmdline", "", "guest kernel command line (with -vmservice)")
+	flag.UintVar(&vo.cpus, "cpus", 2, "guest processors (with -vmservice)")
+	flag.Uint64Var(&vo.memoryMB, "memory-mb", 1024, "guest memory (with -vmservice)")
+	flag.BoolVar(&vo.scsiTest, "scsi-test", false, "after the cold start, hot-add and remove test disks and check the guest sees them (with -vmservice; needs -log-port 2056)")
 	flag.Parse()
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
 	if *prefix == "" {
@@ -204,7 +223,37 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	err = run(*prefix, *timeout, *hold)
+	bl, err := listenHybrid(*prefix, prot.LinuxGcsVsockPort)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("listening for GCS bridge on %s", bl.Addr())
+	var during func() error
+	if vo.rpc != "" {
+		vo.workDir = *logDir
+		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+		vm, err := dialVMService(ctx, vo.rpc)
+		if err == nil {
+			err = vm.create(ctx, vo, *prefix)
+			if err != nil {
+				vm.teardown(context.Background())
+			}
+		}
+		cancel()
+		if err != nil {
+			side.close()
+			log.Printf("FAIL: %v", err)
+			os.Exit(1)
+		}
+		defer vm.teardown(context.Background())
+		if vo.scsiTest {
+			during = func() error {
+				return vm.scsiHotplugTest(context.Background(), vo.workDir, side, 30*time.Second)
+			}
+		}
+	}
+	err = serveBridge(bl, *timeout, *hold, during)
+	bl.Close()
 	if stages := side.close(); len(stages) > 0 {
 		log.Printf("stages: %s (last: %s)", strings.Join(stages, ", "), stages[len(stages)-1])
 	} else if len(logPorts) > 0 {
@@ -212,7 +261,8 @@ func main() {
 	}
 	if err != nil {
 		log.Printf("FAIL: %v", err)
-		os.Exit(1)
+		exitCode = 1
+		return
 	}
 	log.Printf("PASS")
 }

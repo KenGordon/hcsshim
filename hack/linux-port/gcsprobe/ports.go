@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // stagePrefix marks a boot-progress line written by the test startup script
@@ -41,6 +42,7 @@ type sidePorts struct {
 	listeners []*net.UnixListener
 	mu        sync.Mutex
 	stages    []string
+	stageCh   chan string
 }
 
 func listenHybrid(prefix string, port uint32) (*net.UnixListener, error) {
@@ -59,7 +61,7 @@ func listenHybrid(prefix string, port uint32) (*net.UnixListener, error) {
 }
 
 func serveSidePorts(prefix, dir string, logPorts []uint32, entropyPort uint32) (*sidePorts, error) {
-	s := &sidePorts{}
+	s := &sidePorts{stageCh: make(chan string, 256)}
 	if entropyPort != 0 {
 		l, err := listenHybrid(prefix, entropyPort)
 		if err != nil {
@@ -118,12 +120,32 @@ func (s *sidePorts) copyLines(port uint32, r io.Reader, f *os.File) {
 			if t := strings.TrimSpace(line); strings.HasPrefix(t, stagePrefix) {
 				stage := strings.TrimPrefix(t, stagePrefix)
 				s.stages = append(s.stages, stage)
+				select {
+				case s.stageCh <- stage:
+				default:
+				}
 				log.Printf("port %d stage: %s", port, stage)
 			}
 			s.mu.Unlock()
 		}
 		if err != nil {
 			return
+		}
+	}
+}
+
+// waitStage waits for a stage that starts with prefix and contains want,
+// skipping other stages.
+func (s *sidePorts) waitStage(prefix, want string, timeout time.Duration) (string, error) {
+	deadline := time.After(timeout)
+	for {
+		select {
+		case st := <-s.stageCh:
+			if strings.HasPrefix(st, prefix) && strings.Contains(st, want) {
+				return st, nil
+			}
+		case <-deadline:
+			return "", fmt.Errorf("timed out after %s waiting for stage %q containing %q", timeout, prefix, want)
 		}
 	}
 }

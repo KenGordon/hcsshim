@@ -143,11 +143,12 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
 - [x] **M5.0 Private containerd on the L1.** Done 2026-12-29.
   - `hack/linux-port/containerd.sh {fetch,start,stop,status,ctr,crictl}` fetches pinned upstream static releases (containerd 2.3.9 and 2.4.4, runc 1.6.1, crictl/critest 1.38.0, CNI plugins 1.10.0; sha256 in `common.sh`) to `~/$LP_REMOTE_DIR/ctrd`. It runs containerd as root with a private config, socket and per-version root and state there. It never uses `/etc/containerd`, `/etc/cni` or a system containerd. `conf.d/*.toml` is imported for later runtime handlers and proxy plugins. NRI is disabled.
   - Verified on the L1 with both 2.3.9 and 2.4.4: `ctr image pull` of busybox and `ctr run` with runc printed from the container. CRI reports `NetworkReady=false` until a CNI config exists (M5.6).
-- [ ] **M5.1 OpenVMM management API spike (gates M5.3).**
-  - Run the pinned OpenVMM with its ttrpc `vmservice` (`openvmm_ttrpc_vmservice`: `CreateVM`, `ResumeVM`, `ModifyResource` with `SCSIDisk`/`NICConfig`, teardown) on MSHV.
-  - Boot our initrd (`startup_2056.sh`, `--hv`, hybrid vsock).
-  - Hot-add a raw ext4 disk and a fixed VHD while running; check `/dev/sdX` via a STAGE/`run` line on 2056.
-  - If anything is missing on MSHV or at the pinned revision, file an OpenVMM issue/PR and record it. Pre-attaching all disks at boot is only a temporary workaround. This replaces the REPL, which hcsshim must not drive (M4.2).
+- [x] **M5.1 OpenVMM management API spike.** Done 2026-12-29.
+  - `internal/openvmm/vmservice`: Go ttrpc client generated from OpenVMM's `vmservice.proto` at the pinned revision.
+  - `boot-openvmm.sh` with `LP_VM_API=vmservice` starts `openvmm --rpc path=…,transport=ttrpc`; `gcsprobe -vmservice` calls `CapabilitiesVM`, `CreateVM` (direct boot, `HVSocketConfig`), `ResumeVM`, `ModifyResource` (SCSI add/remove), `TeardownVM` and `Quit`. No REPL.
+  - Verified on MSHV with serial off (`LP_SCSI_TEST=1`): `CreateVM` in about 53 ms; GCS handshake; hot-added an lcow-format `tar2ext4` `layer.vhd` (fixed VHD1, read-only) and a raw ext4 scratch (read-write); the guest saw each with its marker file within 1.5 s and saw each hot-remove; teardown and quit were clean.
+  - Guest side: the startup script now streams `/dev/kmsg` on vsock 2058 and reports SCSI disks, rescanning like GCS (Linux does not see a hot-added disk until a rescan).
+  - OpenVMM gaps are in `hack/linux-port/openvmm-gaps.md`: SCSI controller only exists if `CreateVM` lists a disk (workaround: placeholder disk removed before resume); a single SCSI controller; the VM service picks the hypervisor itself.
 - [ ] **M5.2 Portable host bridge (= M4.1).**
   - Make `internal/gcs` and `internal/cow` build on Linux: replace the four `windows.Errno` uses, and accept a `net.Conn` from the Unix listener instead of an hvsock listener.
   - Process stdio: GCS dials host vsock ports per process, so the host side listens on `<prefix>_<port GUID>` sockets.
