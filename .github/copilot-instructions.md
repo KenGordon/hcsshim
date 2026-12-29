@@ -69,6 +69,15 @@ GOOS=windows golangci-lint run --build-tags wcow
 
 When changing generated code, regenerate rather than hand-editing generated outputs. The repository documents `go generate ./...` in both modules; protobuf updates use `scripts/Update-Proto.ps1`.
 
+### Linux-host port: remote builds
+
+`hack/linux-port/` scripts run on the development machine and drive a disposable Linux MSHV host over SSH (see its README). The local checkout is the source of truth. Never edit files on the remote host; change them locally and rerun the script.
+
+```sh
+hack/linux-port/setup-host.sh    # only step that changes the remote system
+hack/linux-port/build-initrd.sh  # push source, `make all` remotely, fetch out/linux-port/<ts>-<commit>/
+```
+
 ## Codebase conventions
 
 - Platform and feature variants are selected with Go build constraints such as `linux`, `windows`, `windows && lcow`, and `windows && wcow`. Keep OS-specific implementations and tests behind the corresponding constraints; the LCOW shim tag does not mean a Linux-hosted shim.

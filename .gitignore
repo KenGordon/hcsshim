@@ -58,3 +58,5 @@ go.work.sum
 *.cose
 
 rust/target/
+# linux-port local settings
+hack/linux-port/env.sh

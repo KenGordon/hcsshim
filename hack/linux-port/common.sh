@@ -1,0 +1,81 @@
+# shellcheck shell=bash
+# Shared settings for the hack/linux-port scripts. Source this file; do not run it.
+#
+# All work on the remote Linux host is driven from this machine over SSH. The
+# remote host is disposable: it holds only copies of files from this checkout,
+# downloaded toolchains and build outputs, and can be recreated at any time.
+
+set -euo pipefail
+
+LP_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+LP_DIR="$LP_ROOT/hack/linux-port"
+
+# Local, uncommitted settings (SSH config path etc.). See env.template.sh.
+if [[ -f "$LP_DIR/env.sh" ]]; then
+    # shellcheck source=/dev/null
+    source "$LP_DIR/env.sh"
+fi
+
+: "${LP_SSH_CONFIG:?set LP_SSH_CONFIG in hack/linux-port/env.sh (see env.template.sh)}"
+LP_SSH_HOST=${LP_SSH_HOST:-uvmtester}
+# Relative to the remote user's home directory.
+LP_REMOTE_DIR=${LP_REMOTE_DIR:-hcsshim-linux-port}
+# Local output root; out/ is ignored by Git.
+LP_LOCAL_OUT=${LP_LOCAL_OUT:-$LP_ROOT/out/linux-port}
+
+# Pinned inputs. GO_VERSION must equal the `go` directive in go.mod.
+LP_GO_VERSION=1.26.8
+LP_GO_SHA256=d0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b
+LP_ALPINE_URL=https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz
+LP_ALPINE_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53
+# Azure Linux 3 packages needed to run `make all`.
+LP_PACKAGES="gcc binutils glibc-devel glibc-static kernel-headers make git file tar gzip cpio"
+
+if [[ ! -r "$LP_SSH_CONFIG" ]]; then
+    echo "error: SSH config not readable: $LP_SSH_CONFIG" >&2
+    exit 1
+fi
+
+lp_ssh() {
+    ssh -F "$LP_SSH_CONFIG" "$LP_SSH_HOST" "$@"
+}
+
+# Run a bash script on the remote host. Arguments after the script are passed
+# as positional parameters. stdin is forwarded to the remote script.
+lp_remote() {
+    local script=$1
+    shift
+    local quoted="" a
+    for a in "$@"; do
+        quoted+=" $(printf '%q' "$a")"
+    done
+    lp_ssh "bash --noprofile --norc -c $(printf '%q' "set -euo pipefail
+$script") lp-remote$quoted"
+}
+
+lp_sha256() {
+    if command -v sha256sum >/dev/null; then
+        sha256sum "$@"
+    else
+        shasum -a 256 "$@"
+    fi
+}
+
+# lp_verify_sha256 FILE EXPECTED
+lp_verify_sha256() {
+    local got
+    got=$(lp_sha256 "$1" | cut -d' ' -f1)
+    if [[ "$got" != "$2" ]]; then
+        echo "error: $1: sha256 $got, expected $2" >&2
+        return 1
+    fi
+}
+
+lp_check_go_version() {
+    local want
+    want=$(awk '$1 == "go" { print $2; exit }' "$LP_ROOT/go.mod")
+    if [[ "$want" != "$LP_GO_VERSION" ]]; then
+        echo "error: go.mod requires go $want but LP_GO_VERSION is $LP_GO_VERSION; update common.sh" >&2
+        exit 1
+    fi
+}
