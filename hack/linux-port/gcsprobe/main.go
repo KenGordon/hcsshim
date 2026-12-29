@@ -4,6 +4,9 @@
 // (internal/gcs GuestConnection.connect): NegotiateProtocol, then Create and
 // Start on the null container when the guest asks for them.
 //
+// It also serves the guest's other vsock ports (see ports.go): entropy for
+// init's -e option, and vsockexec text streams such as boot progress on 2056.
+//
 // It is a bring-up tool, not the host implementation; it reuses only the wire
 // types in internal/gcs/prot.
 package main
@@ -19,6 +22,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Microsoft/hcsshim/internal/gcs/prot"
@@ -102,18 +106,12 @@ func checkResult(proc prot.RPCProc, r *prot.ResponseBase) error {
 }
 
 func run(prefix string, timeout, hold time.Duration) error {
-	path := prefix + "_" + hvsockServiceID(prot.LinuxGcsVsockPort)
-	_ = os.Remove(path)
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	l, err := listenHybrid(prefix, prot.LinuxGcsVsockPort)
 	if err != nil {
 		return err
 	}
 	defer l.Close()
-	// OpenVMM runs as root; the socket only needs to be reachable by it.
-	if err := os.Chmod(path, 0o600); err != nil {
-		return err
-	}
-	log.Printf("listening for GCS bridge on %s", path)
+	log.Printf("listening for GCS bridge on %s", l.Addr())
 	if err := l.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err
 	}
@@ -193,12 +191,26 @@ func main() {
 	prefix := flag.String("vsock-path", "", "OpenVMM --vmbus-vsock-path prefix")
 	timeout := flag.Duration("timeout", 60*time.Second, "bound for the guest to connect and for each response")
 	hold := flag.Duration("hold", 0, "keep the bridge open this long after cold start")
+	entropyPort := flag.Uint("entropy-port", 0, "serve init's entropy seeding on this vsock port (hcsshim uses 1)")
+	logDir := flag.String("log-dir", ".", "directory for vsock-<port>.log files")
+	var logPorts portList
+	flag.Var(&logPorts, "log-port", "record a vsockexec text stream from this vsock port (repeatable; for example 2056, 109)")
 	flag.Parse()
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
 	if *prefix == "" {
 		log.Fatal("-vsock-path is required")
 	}
-	if err := run(*prefix, *timeout, *hold); err != nil {
+	side, err := serveSidePorts(*prefix, *logDir, logPorts, uint32(*entropyPort))
+	if err != nil {
+		log.Fatal(err)
+	}
+	err = run(*prefix, *timeout, *hold)
+	if stages := side.close(); len(stages) > 0 {
+		log.Printf("stages: %s (last: %s)", strings.Join(stages, ", "), stages[len(stages)-1])
+	} else if len(logPorts) > 0 {
+		log.Printf("stages: none")
+	}
+	if err != nil {
 		log.Printf("FAIL: %v", err)
 		os.Exit(1)
 	}

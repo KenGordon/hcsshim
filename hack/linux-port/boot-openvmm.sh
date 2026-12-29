@@ -11,9 +11,20 @@
 #                     ~/$LP_REMOTE_DIR (default kernel/vmlinuz, see fetch-kernel.sh)
 #   LP_BOOT_SECONDS   how long to let the guest run before quitting (30)
 #   LP_BOOT_CPUS / LP_BOOT_MEMORY_MB   (2 / 1024)
-#   LP_INIT_ARGS      arguments for hcsshim /init after `--`
-#   LP_GCS_PROBE      1 (default) to run gcsprobe on the GCS bridge socket;
-#                     needs VMBus vsock (the default LP_OPENVMM_ARGS). 0 disables.
+#   LP_BOOT_MODE      startup (default): append startup_2056.sh to the initrd
+#                     and boot rdinit=/startup_2056.sh, which reports STAGE
+#                     lines on vsock port 2056 and runs /init with GCS logging
+#                     to port 109, like the test boots in Makefile.bootfiles.
+#                     init: boot rdinit=/init directly, GCS logging to serial.
+#   LP_INIT_ARGS      arguments after `--`: for /init (init mode) or to replace
+#                     the script's default /init arguments (startup mode)
+#   LP_SERIAL         1 (default) guest console on COM1; 0 disables the guest
+#                     UARTs (8250_core.nr_uarts=0) as confidential boots do, so
+#                     vsock is the only output
+#   LP_GCS_PROBE      1 (default) to run gcsprobe on the GCS bridge socket, plus
+#                     entropy on port 1 and logs from ports 2056 and 109
+#                     (vsock-<port>.log); needs VMBus vsock (the default
+#                     LP_OPENVMM_ARGS). 0 disables.
 #   LP_OPENVMM_ARGS   extra OpenVMM arguments (word-split); "@RUN" is replaced
 #                     with the remote run directory. Default enables Hyper-V
 #                     enlightenments and VMBus, and relays guest hvsock
@@ -40,13 +51,31 @@ fi
 seconds=${LP_BOOT_SECONDS:-30}
 cpus=${LP_BOOT_CPUS:-2}
 mem=${LP_BOOT_MEMORY_MB:-1024}
-# Skip hcsshim's usual `-e 1 /bin/vsockexec -e 109` wrapper so gcs logs to the
-# console, and disable time sync: OpenVMM exposes no Hyper-V PTP clock, and
-# gcs exits if it cannot find one. gcs dials the host bridge on vsock port
-# 0x40000000; gcsprobe answers it unless LP_GCS_PROBE=0.
-init_args=${LP_INIT_ARGS:-/bin/gcs -v4 -log-format text -loglevel debug -disable-time-sync}
+# gcs gets -disable-time-sync because the Azure Linux base has no chronyd.
+# (Without --hv there is also no Hyper-V PTP clock, and gcs exits.) gcs dials
+# the host bridge on vsock port 0x40000000; gcsprobe answers it unless
+# LP_GCS_PROBE=0.
+mode=${LP_BOOT_MODE:-startup}
 openvmm_args=${LP_OPENVMM_ARGS---hv --vmbus-vsock-path @RUN/vsock}
-cmdline="console=ttyS0,115200 panic=-1 rdinit=/init -- $init_args"
+if [[ "${LP_SERIAL:-1}" == 1 ]]; then
+    cmdline="console=ttyS0,115200 panic=-1"
+else
+    cmdline="8250_core.nr_uarts=0 panic=-1"
+fi
+case "$mode" in
+startup)
+    cmdline+=" rdinit=/startup_2056.sh${LP_INIT_ARGS:+ -- $LP_INIT_ARGS}"
+    ;;
+init)
+    # Skip hcsshim's usual `-e 1 /bin/vsockexec -e 109` wrapper so gcs logs
+    # to the console.
+    cmdline+=" rdinit=/init -- ${LP_INIT_ARGS:-/bin/gcs -v4 -log-format text -loglevel debug -disable-time-sync}"
+    ;;
+*)
+    echo "error: LP_BOOT_MODE must be startup or init" >&2
+    exit 1
+    ;;
+esac
 probe=${LP_GCS_PROBE:-1}
 
 run=$(date -u +%Y%m%dT%H%M%SZ)
@@ -67,6 +96,16 @@ if [[ "$remote_vmm" != "$LP_OPENVMM_SHA256" ]]; then
         "$LP_REMOTE_DIR" < "$LP_OPENVMM"
 fi
 lp_remote 'cat > "$HOME/$1/boot/runs/$2/initrd.img"' "$LP_REMOTE_DIR" "$run" < "$initrd"
+if [[ "$mode" == startup ]]; then
+    # The kernel unpacks concatenated initramfs archives in order, so a small
+    # second archive adds the script without rebuilding the initrd.
+    stage_dir=$(mktemp -d)
+    trap 'rm -rf "$stage_dir"' EXIT
+    install -m 0755 "$LP_ROOT/hack/linux-port/startup_2056.sh" "$stage_dir/startup_2056.sh"
+    tar --format newc --uid 0 --gid 0 --uname root --gname root -cf - -C "$stage_dir" startup_2056.sh |
+        gzip -9n > "$stage_dir/startup.cpio.gz"
+    lp_remote 'cat >> "$HOME/$1/boot/runs/$2/initrd.img"' "$LP_REMOTE_DIR" "$run" < "$stage_dir/startup.cpio.gz"
+fi
 if [[ "$probe" == 1 ]]; then
     echo "==> building gcsprobe"
     mkdir -p "$LP_LOCAL_OUT/bin"
@@ -91,6 +130,7 @@ echo "openvmm-extra-args: $extra" >> run-info.txt
 probe_pid=
 if [[ $probe == 1 ]]; then
     "$HOME/$1/boot/bin/gcsprobe" -vsock-path "$dir/vsock" -timeout "${seconds}s" -hold "$((seconds + 5))s" \
+        -entropy-port 1 -log-port 2056 -log-port 109 -log-dir "$dir" \
         > probe.log 2>&1 &
     probe_pid=$!
     sleep 0.5
@@ -116,13 +156,14 @@ if [[ -n $probe_pid ]]; then
     kill "$probe_pid" 2>/dev/null || true
     wait "$probe_pid" || true
     echo "gcsprobe: $(tail -1 probe.log)" >> run-info.txt
+    echo "gcsprobe-$(grep -m1 -o "stages: .*" probe.log || echo "stages: none")" >> run-info.txt
 fi
 sudo -n chown "$(id -u):$(id -g)" serial.log 2>/dev/null || true
 ' "$LP_REMOTE_DIR" "$run" "$LP_GUEST_KERNEL" "$seconds" "$cpus" "$mem" "$cmdline" "$openvmm_args" "$probe"
 set -e
 
 echo "==> fetching logs to $dest"
-lp_remote 'cd "$HOME/$1/boot/runs/$2" && tar -cf - run-info.txt openvmm.log serial.log $(ls probe.log 2>/dev/null)' \
+lp_remote 'cd "$HOME/$1/boot/runs/$2" && tar -cf - run-info.txt openvmm.log serial.log $(ls probe.log vsock-*.log 2>/dev/null)' \
     "$LP_REMOTE_DIR" "$run" | tar -xf - -C "$dest" || true
 lp_remote 'rm -f "$HOME/$1/boot/runs/$2/initrd.img"' "$LP_REMOTE_DIR" "$run"
 {
