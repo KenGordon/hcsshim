@@ -42,6 +42,19 @@ LP_ALPINE_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a5
 # (upstream ea38b80128a452a59406815d2c9ae8f880e263b8, CI run 50183106270,
 # artifact x64-linux-musl-openvmm). Set LP_OPENVMM in env.sh to a local copy.
 LP_OPENVMM_SHA256=46b7dc65979fa67e8c38b491b8664fa83e5bb9b68f823ac01b4da4a1f33ed2c2
+
+# containerd integration (containerd.sh). Upstream static release builds.
+LP_CONTAINERD_23=2.3.9
+LP_CONTAINERD_23_SHA256=f4bf30757586f83e8b8e5adb2cf1a2d4b0056108b3fa88308a324a52da1469b6
+LP_CONTAINERD_24=2.4.4
+LP_CONTAINERD_24_SHA256=5524fcfb7c16530df6f1301a721dad58755c1bde9101a636bfa2faaab4ecc7cc
+LP_RUNC_VERSION=1.6.1
+LP_RUNC_SHA256=6365b6142b042ad76e8bee7e9d2e55713f6ff67e7a764590257fc70b1a63fac8
+LP_CRITOOLS_VERSION=1.38.0
+LP_CRICTL_SHA256=0c88573bc61e6af0093ccd65297532d22955456a4cdd953454e32eb0c6be40a9
+LP_CRITEST_SHA256=eaf9784311d60b94262ece661de47d9c1c4ed02e43a06cea831c994f4199d28c
+LP_CNI_VERSION=1.10.0
+LP_CNI_SHA256=ce8603d6a1bd448efba5bd6dc44f38dce349f821aa57e1bb354b52628ebf1853
 # Guest kernel on the remote host. Default: the Azure Linux 3.0 `kernel`
 # bzImage staged by fetch-kernel.sh (relative paths are under the remote
 # working directory). kernel-uvm (/usr/share/cloud-hypervisor/vmlinux.bin)

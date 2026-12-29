@@ -46,6 +46,18 @@ Confidential boots have no serial console, and on a Windows L1 serial is awkward
 
 OpenVMM connects to an existing listener; it does not create one. Unless `LP_GCS_PROBE=0`, the script cross-builds `gcsprobe/` on the Mac, copies it to the host, and starts it on the bridge socket before booting. The probe plays the host's role in the GCS bridge cold start: NegotiateProtocol v4, then Create and Start on the null container if the guest asks for them. The Linux GCS asks for neither. The probe then keeps the bridge open until the VM quits. The probe also serves init's entropy on port 1 and records the text streams on ports 2056 and 109 to `vsock-2056.log` and `vsock-109.log`, logging each `STAGE` line as it arrives. Its result appears as the `gcsprobe:` and `gcsprobe-stages:` lines in `run-info.txt` (the last stage shows how far the boot got), and the full log is in `probe.log`. It uses only the wire types in `internal/gcs/prot`, which now build on every OS.
 
+## Private containerd
+
+`containerd.sh fetch|start|stop|status|ctr|crictl` runs a pinned upstream containerd (`LP_CONTAINERD=2.3`, the default LTS, or `2.4`) as root on the remote host, entirely under `~/$LP_REMOTE_DIR/ctrd`: binaries, config, per-version root and state, socket and log. It never touches `/etc/containerd`, `/etc/cni` or a system containerd. For example:
+
+```sh
+hack/linux-port/containerd.sh fetch && hack/linux-port/containerd.sh start
+hack/linux-port/containerd.sh ctr images pull docker.io/library/busybox:1.37
+hack/linux-port/containerd.sh crictl info
+```
+
+Later steps add runtime handlers and proxy plugins as `conf.d/*.toml`.
+
 `build-initrd.sh` passes extra arguments to `make`, for example `build-initrd.sh DEV_BUILD=1`.
 
 ## Guest base rootfs

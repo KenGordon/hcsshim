@@ -140,10 +140,9 @@ crictl / ctr ──CRI/API──> containerd 2.3/2.4 (private instance)
 
 Sub-milestones. Each has an exit test run on the L1 from the Mac.
 
-- [ ] **M5.0 Private containerd on the L1.**
-  - A `hack/linux-port/containerd.sh {fetch,start,stop}` script pushes pinned 2.3.x / 2.4.x binaries and runs containerd with its own `--config`, root, state and socket under `~/$LP_REMOTE_DIR/containerd`. It never touches a system containerd or `/etc`.
-  - Use short paths (hybrid vsock socket names are about 100 chars; Unix limit 108).
-  - Exit: `ctr version`, `ctr image pull` of a small image, `ctr run` with host `runc` (moby-runc) as a control.
+- [x] **M5.0 Private containerd on the L1.** Done 2026-12-29.
+  - `hack/linux-port/containerd.sh {fetch,start,stop,status,ctr,crictl}` fetches pinned upstream static releases (containerd 2.3.9 and 2.4.4, runc 1.6.1, crictl/critest 1.38.0, CNI plugins 1.10.0; sha256 in `common.sh`) to `~/$LP_REMOTE_DIR/ctrd`. It runs containerd as root with a private config, socket and per-version root and state there. It never uses `/etc/containerd`, `/etc/cni` or a system containerd. `conf.d/*.toml` is imported for later runtime handlers and proxy plugins. NRI is disabled.
+  - Verified on the L1 with both 2.3.9 and 2.4.4: `ctr image pull` of busybox and `ctr run` with runc printed from the container. CRI reports `NetworkReady=false` until a CNI config exists (M5.6).
 - [ ] **M5.1 OpenVMM management API spike (gates M5.3).**
   - Run the pinned OpenVMM with its ttrpc `vmservice` (`openvmm_ttrpc_vmservice`: `CreateVM`, `ResumeVM`, `ModifyResource` with `SCSIDisk`/`NICConfig`, teardown) on MSHV.
   - Boot our initrd (`startup_2056.sh`, `--hv`, hybrid vsock).
