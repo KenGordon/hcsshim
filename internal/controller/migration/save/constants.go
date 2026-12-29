@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 // Package save defines the top-level sandbox-level wire format used to hand
 // off an LCOW sandbox between shims during live migration. The [Payload]

@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package linuxcontainer
 
@@ -14,9 +14,7 @@ import (
 	"github.com/Microsoft/hcsshim/internal/log"
 	"github.com/Microsoft/hcsshim/internal/ospath"
 	"github.com/Microsoft/hcsshim/internal/protocol/guestresource"
-	"github.com/Microsoft/hcsshim/internal/wclayer"
 
-	"github.com/Microsoft/go-winio/pkg/fs"
 	"github.com/Microsoft/go-winio/pkg/guid"
 	containerdtypes "github.com/containerd/containerd/api/types"
 )
@@ -34,12 +32,6 @@ type scsiLayers struct {
 	layersCombined bool
 	rootfsPath     string
 }
-
-// grantVMAccess and resolvePath are converted to vars for unit testing.
-var (
-	grantVMAccess = wclayer.GrantVmAccess
-	resolvePath   = fs.ResolvePath
-)
 
 // allocateLayers parses, reserves, and maps all LCOW layers into the guest.
 func (c *Controller) allocateLayers(

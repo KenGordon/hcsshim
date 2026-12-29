@@ -1,5 +1,3 @@
-//go:build windows
-
 // Package vmutils provides shared utility functions for working with Utility VMs.
 //
 // This package contains stateless utility functions that can be used by both the

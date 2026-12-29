@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 // containerd-shim-lcow-v2 is a containerd shim implementation for Linux Containers on Windows (LCOW).
 package main
@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/Microsoft/hcsshim/cmd/containerd-shim-lcow-v2/service"
 	_ "github.com/Microsoft/hcsshim/cmd/containerd-shim-lcow-v2/service/plugin"
@@ -16,7 +18,6 @@ import (
 	"github.com/Microsoft/hcsshim/internal/log"
 	"github.com/Microsoft/hcsshim/internal/ot"
 	"github.com/Microsoft/hcsshim/internal/shim"
-	"github.com/Microsoft/hcsshim/osversion"
 
 	bootapi "github.com/containerd/containerd/api/runtime/bootstrap/v1"
 	"github.com/sirupsen/logrus"
@@ -24,6 +25,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 // Add a manifest to get proper Windows version detection.
@@ -69,10 +71,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	// This shim is supported on Windows Build 26100 and later.
-	if osversion.Build() < osversion.V25H1Server {
-		_, _ = fmt.Fprintf(os.Stderr,
-			"%s: Windows version [%v] is not supported", service.ShimName, osversion.Build())
+	if err := checkHostSupported(); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "%s: %s", service.ShimName, err)
 		os.Exit(1)
 	}
 
@@ -100,21 +100,22 @@ func setLogConfiguration() error {
 		// bypassing os.Stderr, so it will still go to panic.log.
 		os.Stderr = os.Stdout
 
+		if err := setupServeLogging(); err != nil {
+			return err
+		}
+
 		data, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			return fmt.Errorf("failed to read runtime options from stdin: %w", err)
 		}
 		_ = os.Stdin.Close()
 
-		// containerd 2.3+ delivers the options as an extension inside BootstrapParams.
-		var params bootapi.BootstrapParams
-		if err := proto.Unmarshal(data, &params); err != nil {
-			return fmt.Errorf("failed to unmarshal bootstrap params: %w", err)
-		}
-		var opts runhcsopts.Options
-		found, err := params.FindExtension(&opts)
+		opts, found, err := readRuntimeOptions(data)
 		if err != nil {
-			return fmt.Errorf("failed to extract runtime options from bootstrap params: %w", err)
+			return err
+		}
+		if found {
+			service.SetBootstrapRuntimeOptions(opts)
 		}
 		if found {
 			if opts.LogLevel != "" {
@@ -134,4 +135,48 @@ func setLogConfiguration() error {
 		}
 	}
 	return nil
+}
+
+// legacyOptionsEnv is set to "1" in the serve process's environment when
+// containerd launched the shim by a name containing "shim-runhcs-v1".
+// containerd 2.3+ delivers the runtime options as an extension inside
+// BootstrapParams, except to such a binary, which gets them as a bare
+// marshalled Any (containerd's compatibility path for v1 shims). On Linux
+// hosts the shim is installed under that name so that CRI passes runhcs
+// options. The serve process is started by its resolved path, so the start
+// process passes the decision on.
+const legacyOptionsEnv = "HCSSHIM_LEGACY_RUNTIME_OPTIONS"
+
+// launchedWithLegacyOptions reports whether containerd sends this process
+// its runtime options as a bare Any.
+func launchedWithLegacyOptions() bool {
+	return strings.Contains(filepath.Base(os.Args[0]), "shim-runhcs-v1")
+}
+
+// readRuntimeOptions decodes the runtime options containerd wrote to stdin.
+func readRuntimeOptions(data []byte) (*runhcsopts.Options, bool, error) {
+	opts := &runhcsopts.Options{}
+	if os.Getenv(legacyOptionsEnv) == "1" {
+		if len(data) == 0 {
+			return opts, false, nil
+		}
+		var a anypb.Any
+		if err := proto.Unmarshal(data, &a); err != nil {
+			return nil, false, fmt.Errorf("failed to unmarshal runtime options: %w", err)
+		}
+		if err := a.UnmarshalTo(opts); err != nil {
+			return nil, false, fmt.Errorf("failed to unmarshal runtime options (%s): %w", a.GetTypeUrl(), err)
+		}
+		return opts, true, nil
+	}
+
+	var params bootapi.BootstrapParams
+	if err := proto.Unmarshal(data, &params); err != nil {
+		return nil, false, fmt.Errorf("failed to unmarshal bootstrap params: %w", err)
+	}
+	found, err := params.FindExtension(opts)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to extract runtime options from bootstrap params: %w", err)
+	}
+	return opts, found, nil
 }

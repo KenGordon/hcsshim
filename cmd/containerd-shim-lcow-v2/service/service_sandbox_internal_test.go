@@ -664,6 +664,21 @@ func TestShutdownSandbox_TerminateErrorSwallowed(t *testing.T) {
 	}
 }
 
+// TestShutdownSandbox_NoSandbox verifies that shutdownSandboxInternal
+// succeeds when CreateSandbox failed, so that containerd's cleanup lets the
+// shim exit instead of leaking it.
+func TestShutdownSandbox_NoSandbox(t *testing.T) {
+	t.Parallel()
+	svc, mockCtrl := newTestService(t)
+
+	mockCtrl.EXPECT().State().Return(vm.StateNotCreated)
+	mockCtrl.EXPECT().TerminateVM(gomock.Any()).Return(nil)
+
+	if _, err := svc.shutdownSandboxInternal(context.Background(), &sandboxsvc.ShutdownSandboxRequest{SandboxID: "test-sandbox"}); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
 // ─── sandboxMetricsInternal tests ─────────────────────────────────────────
 
 // TestSandboxMetrics_Success verifies the happy-path: Stats is fetched,

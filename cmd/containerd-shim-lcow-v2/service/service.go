@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package service
 
@@ -43,6 +43,12 @@ type Service struct {
 	// sandboxID is the unique identifier for the sandbox managed by this Service instance.
 	// For LCOW shim, sandboxID corresponds 1-1 with the UtilityVM managed by the shim.
 	sandboxID string
+
+	// implicitSandbox is set when the sandbox was created by its sandbox
+	// container's task rather than through the Sandbox API, as with upstream
+	// containerd's "podsandbox" sandboxer. The shim then exits on the
+	// sandbox's task Shutdown.
+	implicitSandbox bool
 
 	// vmController is responsible for managing the lifecycle of the underlying
 	// utility VM.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -21,8 +22,22 @@ import (
 )
 
 // OpenVMMPathEnv names the environment variable with the openvmm binary to
-// run utility VMs with on Linux hosts; the default is "openvmm" on PATH.
+// run utility VMs with on Linux hosts. The default is "openvmm" beside the
+// running executable if there is one, else "openvmm" on PATH.
 const OpenVMMPathEnv = "HCSSHIM_OPENVMM_PATH"
+
+func openVMMBinary() string {
+	if p := os.Getenv(OpenVMMPathEnv); p != "" {
+		return p
+	}
+	if self, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(self), "openvmm")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return "openvmm"
+}
 
 // UtilityVM is a utility VM run by OpenVMM on a Linux host. It has the
 // method set of the HCS-backed UtilityVM that the controllers use;
@@ -44,10 +59,7 @@ func Create(ctx context.Context, id string, config *hcsschema.ComputeSystem) (_ 
 	if err != nil {
 		return nil, err
 	}
-	binary := os.Getenv(OpenVMMPathEnv)
-	if binary == "" {
-		binary = "openvmm"
-	}
+	binary := openVMMBinary()
 	stateDir := openvmm.StateDirFor(openvmm.DefaultStateRoot, id)
 	vm, err := openvmm.Start(ctx, openvmm.Options{Binary: binary, StateDir: stateDir})
 	if err != nil {

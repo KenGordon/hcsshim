@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package lcow
 
@@ -15,7 +15,6 @@ import (
 	"github.com/Microsoft/hcsshim/internal/logfields"
 	"github.com/Microsoft/hcsshim/internal/oci"
 	"github.com/Microsoft/hcsshim/internal/vm/vmutils"
-	"github.com/Microsoft/hcsshim/osversion"
 	shimannotations "github.com/Microsoft/hcsshim/pkg/annotations"
 
 	"github.com/sirupsen/logrus"
@@ -87,7 +86,7 @@ func parseBootOptions(ctx context.Context, opts *runhcsoptions.Options, annotati
 	// Default to uncompressed if on box. NOTE: If `kernel` is already
 	// uncompressed and simply named 'kernel' it will still be used
 	// uncompressed automatically.
-	kernelDirectBootSupported := osversion.Build() >= 18286
+	kernelDirectBootSupported := hostOSBuild() >= 18286
 	if runtime.GOARCH == "arm64" {
 		// KernelDirectBoot is currently not supported by Hyper-V on arm64.
 		// Todo: enable this by default once KernelDirectBoot on arm64 is supported.

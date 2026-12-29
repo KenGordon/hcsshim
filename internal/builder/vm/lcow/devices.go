@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package lcow
 
@@ -58,7 +58,7 @@ func parseDeviceOptions(
 	scsiControllerCount := uint32(1)
 	// If vpmemMaxCount has been set to 0, it means we are going to need multiple SCSI controllers
 	// to support lots of layers.
-	if osversion.Build() >= osversion.RS5 && vpmemCount == 0 {
+	if hostOSBuild() >= osversion.RS5 && vpmemCount == 0 {
 		scsiControllerCount = uint32(len(guestrequest.ScsiControllerGuids))
 	}
 
@@ -110,7 +110,7 @@ func parseDeviceOptions(
 		// Determine if NUMA affinity propagation should be enabled.
 		// Only applicable on builds >= V25H1Server with NUMA-enabled VMs.
 		var propagateAffinity *bool
-		if osversion.Get().Build >= osversion.V25H1Server {
+		if hostOSBuild() >= osversion.V25H1Server {
 			if isNumaEnabled {
 				t := true
 				propagateAffinity = &t

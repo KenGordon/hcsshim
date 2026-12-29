@@ -100,6 +100,23 @@ hack/linux-port/containerd.sh crictl info
 
 Later steps add runtime handlers and proxy plugins as `conf.d/*.toml`.
 
+## The shim under containerd
+
+`deploy-shim.sh [initrd.img]` builds `containerd-shim-lcow-v2` for Linux and stages it on the host under `~/$LP_REMOTE_DIR/shim`. The patched OpenVMM goes beside it (the shim looks there first), and the kernel and initrd go in `LinuxBootFiles/`. It also writes two CRI runtime handlers to `ctrd/conf.d/lcow.toml`:
+
+- `lcow`: upstream containerd's default `podsandbox` sandboxer. CRI runs a pause container, and its task brings up the UVM. Its rootfs needs layers in lcow format (the M5.5 snapshotter).
+- `lcow-sb`: the `shim` sandboxer, where CRI drives the UVM through the shim's Sandbox API. There is no pause container, so it can run pods but not containers.
+
+Both use `runtime_type = "io.containerd.runhcs.v1"`, so that CRI passes runhcs options; the shim is found through a `containerd-shim-runhcs-v1` symlink that `containerd.sh` puts on containerd's PATH. Restart containerd after changing a handler:
+
+```sh
+hack/linux-port/deploy-shim.sh
+hack/linux-port/containerd.sh stop; hack/linux-port/containerd.sh start
+hack/linux-port/containerd.sh crictl --timeout 150s runp --runtime lcow-sb '~/hcsshim-linux-port/cri/pod-host.json'
+```
+
+`cri/pod-host.json` is a host-network pod (`"namespace_options":{"network":2}`). Pods with their own network need M5.6. The shim logs to containerd's log.
+
 `build-initrd.sh` passes extra arguments to `make`, for example `build-initrd.sh DEV_BUILD=1`.
 
 ## Guest base rootfs

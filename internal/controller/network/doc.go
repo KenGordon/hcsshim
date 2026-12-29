@@ -1,4 +1,4 @@
-//go:build windows && (lcow || wcow)
+//go:build (windows && (lcow || wcow)) || linux
 
 // Package network provides a controller for managing the network lifecycle of a pod
 // running inside a Utility VM (UVM).

@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 // Package lcow encapsulates the business logic to parse annotations, devices,
 // and runhcs options into an hcsschema.ComputeSystem document which will be used

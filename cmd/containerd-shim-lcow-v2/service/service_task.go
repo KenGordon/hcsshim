@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package service
 
@@ -64,6 +64,10 @@ func (s *Service) Create(ctx context.Context, request *task.CreateTaskRequest) (
 		attribute.String(logfields.Stderr, request.Stderr),
 		attribute.String(logfields.Checkpoint, request.Checkpoint),
 		attribute.String(logfields.ParentCheckpoint, request.ParentCheckpoint))
+
+	if err := s.maybeStartImplicitSandbox(ctx, request); err != nil {
+		return nil, errgrpc.ToGRPC(err)
+	}
 
 	r, e := s.createInternal(ctx, request)
 	return r, errgrpc.ToGRPC(e)

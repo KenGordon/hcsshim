@@ -1,11 +1,13 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package service
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	runhcsopts "github.com/Microsoft/hcsshim/cmd/containerd-shim-runhcs-v1/options"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,12 +18,11 @@ import (
 	"github.com/Microsoft/hcsshim/internal/vm/vmutils"
 	vmsandbox "github.com/Microsoft/hcsshim/sandbox-spec/vm/v2"
 
-	"github.com/Microsoft/go-winio"
+	"github.com/Microsoft/hcsshim/internal/gcs"
 	"github.com/containerd/containerd/api/runtime/sandbox/v1"
 	"github.com/containerd/containerd/api/types"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/typeurl/v2"
-	"golang.org/x/sys/windows"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -35,28 +36,61 @@ const (
 	SandboxStateNotReady = "SANDBOX_NOTREADY"
 )
 
+// readSandboxSpec decodes the sandbox spec passed along from CRI in the
+// bundle's config.json. Upstream containerd's shim sandbox controller writes
+// no config.json and passes the pod annotations in the request instead; the
+// spec is then built from those.
+func readSandboxSpec(request *sandbox.CreateSandboxRequest) (*vmsandbox.Spec, error) {
+	var sandboxSpec vmsandbox.Spec
+	f, err := os.Open(filepath.Join(request.BundlePath, "config.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		sandboxSpec.Annotations = request.Annotations
+		return &sandboxSpec, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := json.NewDecoder(f).Decode(&sandboxSpec); err != nil {
+		return nil, err
+	}
+	return &sandboxSpec, nil
+}
+
 // createSandboxInternal is the implementation for CreateSandbox.
 //
 // It enforces that only one sandbox can exist per shim instance (this shim
 // follows a one-sandbox-per-shim model). It builds the HCS compute-system
 // document from the sandbox spec and delegates VM creation to vmController.
 func (s *Service) createSandboxInternal(ctx context.Context, request *sandbox.CreateSandboxRequest) (*sandbox.CreateSandboxResponse, error) {
-	// Decode the Sandbox spec passed along from CRI.
-	var sandboxSpec vmsandbox.Spec
-	f, err := os.Open(filepath.Join(request.BundlePath, "config.json"))
+	sandboxSpec, err := readSandboxSpec(request)
 	if err != nil {
 		return nil, err
 	}
-	if err := json.NewDecoder(f).Decode(&sandboxSpec); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	_ = f.Close()
 
-	// Decode the runtime options.
-	shimOpts, err := vmutils.UnmarshalRuntimeOptions(ctx, request.Options)
-	if err != nil {
-		return nil, err
+	// Decode the runtime options. Upstream containerd's CRI plugin passes
+	// the CRI PodSandboxConfig instead; the runtime options then come from
+	// the shim's bootstrap, and the pod annotations from the config.
+	var shimOpts *runhcsopts.Options
+	if request.Options.GetTypeUrl() == podSandboxConfigTypeURL {
+		shimOpts = bootstrapRuntimeOptions()
+		annotations, err := podSandboxConfigAnnotations(request.Options.GetValue())
+		if err != nil {
+			return nil, err
+		}
+		if sandboxSpec.Annotations == nil {
+			sandboxSpec.Annotations = map[string]string{}
+		}
+		for k, v := range annotations {
+			if _, ok := sandboxSpec.Annotations[k]; !ok {
+				sandboxSpec.Annotations[k] = v
+			}
+		}
+	} else {
+		shimOpts, err = vmutils.UnmarshalRuntimeOptions(ctx, request.Options)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// We take a lock at this point so that if there are multiple parallel calls to CreateSandbox,
@@ -74,7 +108,7 @@ func (s *Service) createSandboxInternal(ctx context.Context, request *sandbox.Cr
 		Owner:       ShimName,
 		BundlePath:  request.BundlePath,
 		ShimOpts:    shimOpts,
-		SandboxSpec: &sandboxSpec,
+		SandboxSpec: sandboxSpec,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create VM: %w", err)
@@ -89,6 +123,10 @@ func (s *Service) createSandboxInternal(ctx context.Context, request *sandbox.Cr
 	return &sandbox.CreateSandboxResponse{}, nil
 }
 
+// exitCodeInternalError is the sandbox exit status reported when the VM
+// exited with an error. It is the value of the Windows ERROR_INTERNAL_ERROR.
+const exitCodeInternalError = 1359
+
 // startSandboxInternal is the implementation for StartSandbox.
 //
 // It instructs the vmController to start the VM. If the
@@ -101,7 +139,7 @@ func (s *Service) startSandboxInternal(ctx context.Context, request *sandbox.Sta
 
 	// VM controller ensures that only once of the Start call goes through.
 	err := s.vmController.StartVM(ctx, &vm.StartOptions{
-		GCSServiceID: winio.VsockServiceID(prot.LinuxGcsVsockPort),
+		GCSServiceID: gcs.VsockServiceID(prot.LinuxGcsVsockPort),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to start VM: %w", err)
@@ -180,7 +218,7 @@ func (s *Service) waitSandboxInternal(ctx context.Context, request *sandbox.Wait
 	exitStatusCode := 0
 	// If there was an exit error, set a non-zero exit status.
 	if exitStatus.Err != nil {
-		exitStatusCode = int(windows.ERROR_INTERNAL_ERROR)
+		exitStatusCode = exitCodeInternalError
 	}
 
 	return &sandbox.WaitSandboxResponse{
@@ -244,7 +282,9 @@ func (s *Service) pingSandboxInternal(_ context.Context, _ *sandbox.PingRequest)
 //
 // The sandbox must already be in the stopped state before shutdown is accepted.
 func (s *Service) shutdownSandboxInternal(ctx context.Context, request *sandbox.ShutdownSandboxRequest) (*sandbox.ShutdownSandboxResponse, error) {
-	if s.sandboxID != request.SandboxID {
+	// An empty sandboxID means CreateSandbox failed or never ran; containerd
+	// then shuts the shim down to clean up, so let it exit.
+	if s.sandboxID != "" && s.sandboxID != request.SandboxID {
 		return nil, fmt.Errorf("sandbox ID mismatch, expected %s, got %s", s.sandboxID, request.SandboxID)
 	}
 

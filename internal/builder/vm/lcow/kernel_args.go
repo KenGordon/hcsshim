@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package lcow
 
@@ -34,7 +34,7 @@ func buildKernelArgs(
 
 	// Parse intermediate values from annotations that are only used for kernel args
 	vpciEnabled := oci.ParseAnnotationsBool(ctx, annotations, shimannotations.VPCIEnabled, false)
-	disableTimeSyncService := oci.ParseAnnotationsBool(ctx, annotations, shimannotations.DisableLCOWTimeSyncService, false)
+	disableTimeSyncService := oci.ParseAnnotationsBool(ctx, annotations, shimannotations.DisableLCOWTimeSyncService, defaultDisableTimeSync)
 	writableOverlayDirs := oci.ParseAnnotationsBool(ctx, annotations, iannotations.WritableOverlayDirs, false)
 	processDumpLocation := oci.ParseAnnotationsString(annotations, shimannotations.ContainerProcessDumpLocation, "")
 

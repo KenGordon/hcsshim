@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package lcow
 
@@ -50,7 +50,7 @@ func parseCPUOptions(ctx context.Context, opts *runhcsoptions.Options, annotatio
 	cpuGroupID := oci.ParseAnnotationsString(annotations, shimannotations.CPUGroupID, "")
 	if cpuGroupID != "" {
 		// If CPU group ID is provided, validate it and set it in the CPU configuration.
-		if osversion.Build() < osversion.V21H1 {
+		if hostOSBuild() < osversion.V21H1 {
 			return nil, vmutils.ErrCPUGroupCreateNotSupported
 		}
 		cpu.CpuGroup = &hcsschema.CpuGroup{Id: cpuGroupID}
@@ -112,7 +112,7 @@ func parseMemoryOptions(ctx context.Context, opts *runhcsoptions.Options, annota
 	}
 
 	mem.EnableColdDiscardHint = oci.ParseAnnotationsBool(ctx, annotations, shimannotations.EnableColdDiscardHint, false)
-	if mem.EnableColdDiscardHint && osversion.Build() < 18967 {
+	if mem.EnableColdDiscardHint && hostOSBuild() < 18967 {
 		return nil, fmt.Errorf("EnableColdDiscardHint is not supported on builds older than 18967")
 	}
 

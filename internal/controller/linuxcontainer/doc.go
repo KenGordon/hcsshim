@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 // Package linuxcontainer provides a controller for managing the full lifecycle of
 // a single LCOW (Linux Containers on Windows) container running inside a Utility VM (UVM).

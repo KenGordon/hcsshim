@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package vmutils
 
@@ -10,7 +10,6 @@ import (
 
 	hcsschema "github.com/Microsoft/hcsshim/internal/hcs/schema2"
 	"github.com/Microsoft/hcsshim/internal/log"
-	"github.com/Microsoft/hcsshim/osversion"
 )
 
 const (
@@ -80,8 +79,8 @@ func PrepareVNumaTopology(ctx context.Context, opts *NumaConfig) (*hcsschema.Num
 	}
 
 	// TODO: Add exact OS build version for vNUMA support, or check for dedicated NUMA feature.
-	if build := osversion.Build(); build < osversion.V25H1Server {
-		return nil, nil, fmt.Errorf("vNUMA topology is not supported on %d version of Windows", build)
+	if err := checkVNumaSupported(); err != nil {
+		return nil, nil, err
 	}
 
 	var preferredNumaNodes []int64

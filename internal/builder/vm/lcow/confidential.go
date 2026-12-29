@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package lcow
 
@@ -12,17 +12,16 @@ import (
 	runhcsoptions "github.com/Microsoft/hcsshim/cmd/containerd-shim-runhcs-v1/options"
 	iannotations "github.com/Microsoft/hcsshim/internal/annotations"
 	"github.com/Microsoft/hcsshim/internal/copyfile"
+	"github.com/Microsoft/hcsshim/internal/gcs"
 	"github.com/Microsoft/hcsshim/internal/gcs/prot"
 	hcsschema "github.com/Microsoft/hcsshim/internal/hcs/schema2"
 	"github.com/Microsoft/hcsshim/internal/log"
 	"github.com/Microsoft/hcsshim/internal/oci"
 	"github.com/Microsoft/hcsshim/internal/protocol/guestrequest"
-	"github.com/Microsoft/hcsshim/internal/security"
 	"github.com/Microsoft/hcsshim/internal/vm/vmutils"
 	shimannotations "github.com/Microsoft/hcsshim/pkg/annotations"
 	"github.com/Microsoft/hcsshim/pkg/securitypolicy"
 
-	"github.com/Microsoft/go-winio"
 	"github.com/sirupsen/logrus"
 )
 
@@ -144,7 +143,7 @@ func parseConfidentialOptions(
 	}).Debug("configured VSock ports for confidential VM")
 
 	for _, whichSocket := range hvSockets {
-		key := winio.VsockServiceID(whichSocket).String()
+		key := gcs.VsockServiceID(whichSocket).String()
 		hvSocketConfig.ServiceTable[key] = hcsschema.HvSocketServiceConfig{
 			AllowWildcardBinds:        true,
 			BindSecurityDescriptor:    "D:P(A;;FA;;;WD)",
@@ -205,7 +204,7 @@ func setGuestState(
 		vmgsFileFullPath,
 		dmVerityRootFsFullPath,
 	} {
-		if err := security.GrantVmGroupAccessWithMask(filename, security.AccessMaskAll); err != nil {
+		if err := grantVMGroupAccess(filename); err != nil {
 			return nil, files, fmt.Errorf("failed to grant VM group access ALL: %w", err)
 		}
 	}

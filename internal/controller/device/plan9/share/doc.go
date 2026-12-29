@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 // Package share manages the lifecycle of a single Plan9 share attached to a
 // Hyper-V VM, from host-side name allocation through guest-side mounting.

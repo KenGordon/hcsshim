@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"github.com/Microsoft/hcsshim/internal/log"
@@ -126,3 +127,11 @@ func (c *Controller) RegisterDuplicateSocket(ctx context.Context, sessionID stri
 	log.G(ctx).Info("duplicate migration socket registered")
 	return nil
 }
+
+// socketHandle is the duplicated live-migration transport socket.
+type socketHandle = windows.Handle
+
+func closeSocket(s socketHandle) error { return windows.Closesocket(s) }
+
+// migrationSocket converts s to the type HCS expects.
+func migrationSocket(s socketHandle) syscall.Handle { return syscall.Handle(s) }

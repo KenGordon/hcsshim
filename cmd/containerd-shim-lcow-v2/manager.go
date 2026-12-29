@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package main
 
@@ -10,11 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	runhcsopts "github.com/Microsoft/hcsshim/cmd/containerd-shim-runhcs-v1/options"
-	hcs "github.com/Microsoft/hcsshim/internal/hcs/v2"
 	"github.com/Microsoft/hcsshim/internal/memory"
 	"github.com/Microsoft/hcsshim/internal/ot"
 	"github.com/Microsoft/hcsshim/internal/shim"
@@ -26,17 +24,6 @@ import (
 	"github.com/containerd/typeurl/v2"
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/sirupsen/logrus"
-	"golang.org/x/sys/windows"
-)
-
-const (
-	// addrFmt is the format of the address used for containerd shim.
-	addrFmt = "\\\\.\\pipe\\ProtectedPrefix\\Administrators\\containerd-shim-%s-%s-pipe"
-
-	// serveReadyEventNameFormat is the format string used to construct the named Windows event
-	// that signals when the child "serve" process is ready to accept ttrpc connections.
-	// It is formatted with the namespace and shim ID (e.g. "<ns>-<id>").
-	serveReadyEventNameFormat = "%s-%s"
 )
 
 // shimManager implements the shim.Manager interface. It is the entry-point
@@ -87,11 +74,12 @@ func newCommand(ctx context.Context,
 	cmd.Dir = cwd
 	// Limit Go runtime parallelism in the child to avoid excessive CPU usage.
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=4")
+	if launchedWithLegacyOptions() {
+		cmd.Env = append(cmd.Env, legacyOptionsEnv+"=1")
+	}
 	// Place the child in its own process group so OS signals (e.g. Ctrl-C)
 	// sent to the parent are not automatically forwarded to the child.
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP,
-	}
+	cmd.SysProcAttr = newProcessGroupAttr()
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = stderr
@@ -140,24 +128,16 @@ func (m *shimManager) Start(ctx context.Context, id string, opts shim.StartOpts)
 		return params, fmt.Errorf("failed to get namespace from context: %w", err)
 	}
 
-	// Create an event on which we will listen to know when the shim is ready to accept connections.
-	// The child serve process signals this event once its TTRPC server is fully initialized.
-	eventName, _ := windows.UTF16PtrFromString(fmt.Sprintf(serveReadyEventNameFormat, ns, id))
-
-	// Create the named event
-	handle, err := windows.CreateEvent(nil, 0, 0, eventName)
+	// Prepare the address the serve process will listen on and the means of
+	// learning that it is ready to accept connections.
+	address, socketArg, waitReady, cleanup, err := prepareServe(ctx, ns, id)
 	if err != nil {
-		return params, fmt.Errorf("failed to create event: %w", err)
+		return params, err
 	}
-	defer func() {
-		_ = windows.CloseHandle(handle)
-	}()
-
-	// address is the named pipe address that the shim will use to serve the ttrpc service.
-	address := fmt.Sprintf(addrFmt, ns, id)
+	defer cleanup()
 
 	// Create the serve command.
-	cmd, err := newCommand(ctx, id, opts.Address, address, f)
+	cmd, err := newCommand(ctx, id, opts.Address, socketArg, f)
 	if err != nil {
 		return params, err
 	}
@@ -172,8 +152,10 @@ func (m *shimManager) Start(ctx context.Context, id string, opts shim.StartOpts)
 		}
 	}()
 
-	// Block until the child signals the event.
-	_, _ = windows.WaitForSingleObject(handle, windows.INFINITE)
+	// Block until the child is ready to serve.
+	if err := waitReady(cmd); err != nil {
+		return params, err
+	}
 
 	params.Address = address
 	return params, nil
@@ -214,27 +196,8 @@ func (m *shimManager) Stop(ctx context.Context, id string) (resp shim.StopStatus
 	}
 
 	// The sandbox service creates the HCS system as <sandboxID>@vm.
-	vmID := fmt.Sprintf("%s@vm", id)
-	// Attempt to find the hcssystem for this bundle and terminate it.
-	if sys, _ := hcs.OpenComputeSystem(ctx, vmID); sys != nil {
-		defer sys.Close()
-		if err := sys.Terminate(ctx); err != nil {
-			fmt.Fprintf(os.Stderr, "failed to terminate %q: %v", vmID, err)
-		} else {
-			ch := make(chan error, 1)
-			go func() { ch <- sys.Wait() }()
-			t := time.NewTimer(time.Second * 30)
-			select {
-			case <-t.C:
-				sys.Close()
-				return resp, fmt.Errorf("timed out waiting for %q to terminate", vmID)
-			case err := <-ch:
-				t.Stop()
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "failed to wait for %q to terminate: %v", vmID, err)
-				}
-			}
-		}
+	if err := terminateVM(ctx, fmt.Sprintf("%s@vm", id)); err != nil {
+		return resp, err
 	}
 
 	resp = shim.StopStatus{

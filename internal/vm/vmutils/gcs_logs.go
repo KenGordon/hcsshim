@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package vmutils
 
@@ -12,12 +12,10 @@ import (
 	"strings"
 	"time"
 
-	hcs "github.com/Microsoft/hcsshim/internal/hcs/v2"
 	"github.com/Microsoft/hcsshim/internal/log"
 	"github.com/Microsoft/hcsshim/internal/logfields"
 
 	"github.com/sirupsen/logrus"
-	"golang.org/x/sys/windows"
 )
 
 const (
@@ -78,7 +76,7 @@ func ParseGCSLogrus(vmID string) OutputHandler {
 				}
 
 				if oversized == nil && len(record) == 0 &&
-					(errors.Is(err, io.EOF) || hcs.IsAny(err, windows.WSAECONNABORTED, windows.WSAECONNRESET)) {
+					(errors.Is(err, io.EOF) || isGCSLogConnectionReset(err)) {
 					return
 				}
 

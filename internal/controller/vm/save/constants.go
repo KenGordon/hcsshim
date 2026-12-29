@@ -1,4 +1,4 @@
-//go:build windows && (lcow || wcow)
+//go:build (windows && (lcow || wcow)) || linux
 
 // Package save defines the wire format owned by the VM controller for
 // live migration. The [Payload] envelope carries the VM's bookkeeping plus

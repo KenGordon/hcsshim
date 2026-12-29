@@ -1,5 +1,3 @@
-//go:build windows
-
 package hcsv2
 
 import (
@@ -239,23 +237,6 @@ func (e *SystemError) Error() string {
 	return s
 }
 
-func makeSystemError(system *System, op string, err error) error {
-	// Don't double wrap errors
-	var e *SystemError
-	if errors.As(err, &e) {
-		return err
-	}
-
-	return &SystemError{
-		ID: system.ID(),
-		HcsError: HcsError{
-			Op:     op,
-			Err:    err,
-			Events: eventsFromError(err),
-		},
-	}
-}
-
 // ProcessError is an error encountered in HCS during an operation on a Process object
 type ProcessError struct {
 	HcsError
@@ -271,23 +252,6 @@ func (e *ProcessError) Error() string {
 		s += "\n" + ev.String()
 	}
 	return s
-}
-
-func makeProcessError(process *Process, op string, err error) error {
-	// Don't double wrap errors
-	var e *ProcessError
-	if errors.As(err, &e) {
-		return err
-	}
-	return &ProcessError{
-		Pid:      process.Pid(),
-		SystemID: process.SystemID(),
-		HcsError: HcsError{
-			Op:     op,
-			Err:    err,
-			Events: eventsFromError(err),
-		},
-	}
 }
 
 // IsNotExist checks if an error is caused by the Container or Process not existing.

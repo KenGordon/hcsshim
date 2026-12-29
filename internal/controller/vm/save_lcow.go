@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package vm
 
@@ -16,12 +16,11 @@ import (
 	"github.com/Microsoft/hcsshim/internal/log"
 	"github.com/Microsoft/hcsshim/internal/logfields"
 	"github.com/Microsoft/hcsshim/internal/timeout"
-	"github.com/Microsoft/hcsshim/internal/wclayer"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/containerd/errdefs"
 
-	"github.com/Microsoft/go-winio"
+	"github.com/Microsoft/hcsshim/internal/gcs"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 )
@@ -194,7 +193,7 @@ func (c *Controller) Patch(ctx context.Context) error {
 		if cfg.Type != disk.TypeVirtualDisk && cfg.Type != disk.TypePassThru {
 			continue
 		}
-		if err := wclayer.GrantVmAccess(ctx, c.vmID, cfg.HostPath); err != nil {
+		if err := grantVMAccess(ctx, c.vmID, cfg.HostPath); err != nil {
 			return fmt.Errorf("grant vm access to %s: %w", cfg.HostPath, err)
 		}
 	}
@@ -244,7 +243,7 @@ func (c *Controller) Resume(ctx context.Context, rebuildBridge bool) error {
 
 		if rebuildBridge {
 			// Source rollback after blackout: accept the guest's re-dial into the bridge.
-			if err := c.guest.PrepareConnection(winio.VsockServiceID(prot.LinuxGcsVsockPort)); err != nil {
+			if err := c.guest.PrepareConnection(gcs.VsockServiceID(prot.LinuxGcsVsockPort)); err != nil {
 				return fmt.Errorf("prepare source resume listener: %w", err)
 			}
 			if err := c.guest.ResumeConnection(timeoutCtx); err != nil {

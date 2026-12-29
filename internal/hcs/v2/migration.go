@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"syscall"
 	"time"
 
 	"github.com/Microsoft/hcsshim/internal/computecore"
@@ -16,15 +15,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 )
-
-// MigrationConfig holds parameters for starting a compute system as a live migration
-// destination, or for initiating the source side of a live migration.
-type MigrationConfig struct {
-	// Socket is the handle to the live migration transport socket.
-	Socket syscall.Handle
-	// SessionID identifies the migration session.
-	SessionID uint32
-}
 
 // StartWithMigrationOptions synchronously starts the compute system as a live
 // migration destination using the provided configuration.

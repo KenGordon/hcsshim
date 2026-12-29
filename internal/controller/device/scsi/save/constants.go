@@ -1,4 +1,4 @@
-//go:build windows && (lcow || wcow)
+//go:build (windows && (lcow || wcow)) || linux
 
 // Package save defines the wire format owned by the SCSI sub-controller
 // for live migration. The [Payload] message is self-contained and carries the

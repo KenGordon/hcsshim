@@ -23,7 +23,12 @@ Azure Linux 3.0 L1). Each lists the workaround the port uses today.
    ignoring `--hypervisor`. On the L1 `/dev/kvm` is absent, so it picks MSHV,
    but the port requires MSHV never to fall back to KVM. Ask: honour
    `--hypervisor` (or a `CreateVM` field) in VM service mode.
-4. **No Hyper-V PTP clock without `--hv`.** With VMBus (the VM service
-   default) the clock is present; noted for completeness.
+4. **No Hyper-V PTP clock in VM service mode.** A UVM created through
+   `CreateVM` has no `hyperv` PTP clock (the Hyper-V time synchronization
+   integration component is not offered), so GCS's time sync service fails
+   with `no PTP device found with name "hyperv"` and GCS exits. Workaround:
+   on Linux hosts the shim defaults `DisableLCOWTimeSyncService` to true
+   (the annotation still overrides it); `gcsprobe` boots pass
+   `-disable-time-sync`. Ask: offer the time sync IC from the VM service.
 5. **`virt_mshv: dropping sint message … ObjectInUse` warnings** during VMBus
    channel offers on MSHV. Channels work. Cause unknown.

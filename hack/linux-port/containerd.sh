@@ -109,7 +109,8 @@ disabled_plugins = ["io.containerd.nri.v1.nri"]
   SystemdCgroup = false
 EOF
 sudo -n rm -f "$sock" "$sock.ttrpc"
-sudo -n env -i PATH="$bin:$tools/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+# The shim directory (deploy-shim.sh) is on PATH for the lcow handler.
+sudo -n env -i PATH="$bin:$tools/bin:$HOME/$1/shim:/usr/sbin:/usr/bin:/sbin:/bin" \
     setsid "$bin/containerd" --config "$base/config.toml" \
     > "$base/containerd.log" 2>&1 < /dev/null &
 echo $! > "$base/run/pid.sudo"

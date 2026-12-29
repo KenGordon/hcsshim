@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 // Package save defines the wire format owned by the pod controller for
 // live migration. The [Payload] envelope carries pod-level fields plus the

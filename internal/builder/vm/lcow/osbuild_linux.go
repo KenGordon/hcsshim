@@ -1,0 +1,15 @@
+package lcow
+
+import "math"
+
+// hostOSBuild stands in for the Windows build number that gates HCS
+// features. A Linux host has none, so those gates pass; whether OpenVMM
+// supports a setting is decided when the document is translated
+// (internal/openvmm.ConfigFromHCS).
+func hostOSBuild() uint16 { return math.MaxUint16 }
+
+// defaultDisableTimeSync is the default for the DisableLCOWTimeSyncService
+// annotation. OpenVMM offers no Hyper-V time synchronization integration
+// component, so the guest has no "hyperv" PTP clock and GCS would fail to
+// start its time sync service.
+const defaultDisableTimeSync = true

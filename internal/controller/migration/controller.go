@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package migration
 
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/Microsoft/hcsshim/internal/controller/pod"
@@ -22,7 +21,6 @@ import (
 	"github.com/Microsoft/go-winio/pkg/guid"
 	"github.com/Microsoft/hcsshim/pkg/migration"
 	"github.com/containerd/errdefs"
-	"golang.org/x/sys/windows"
 )
 
 // defaultSocketReadyTimeout caps the Transfer wait for the duplicate socket.
@@ -63,7 +61,7 @@ type Controller struct {
 	pendingPatches map[string]struct{}
 
 	// dupSocket is the duplicated transport socket used for the memory transfer.
-	dupSocket windows.Handle
+	dupSocket socketHandle
 
 	// socketReady is closed once socket registration completes—on success or
 	// failure—so a Transfer waiting on it unblocks and then proceeds or bails.
@@ -247,7 +245,7 @@ func sessionIDToUint32(sessionID string) uint32 {
 // Caller should ensure that it is called at most once.
 func (c *Controller) runTransfer(ctx context.Context) error {
 	config := &hcs.MigrationConfig{
-		Socket:    syscall.Handle(c.dupSocket),
+		Socket:    migrationSocket(c.dupSocket),
 		SessionID: sessionIDToUint32(c.sessionID),
 	}
 
@@ -480,7 +478,7 @@ func (c *Controller) Cleanup(ctx context.Context, sessionID string, events chan 
 	// scoped to the session, so release both before resetting state.
 	// For idle state, this would be no-op.
 	if c.dupSocket != 0 {
-		if err := windows.Closesocket(c.dupSocket); err != nil {
+		if err := closeSocket(c.dupSocket); err != nil {
 			log.G(ctx).WithError(err).Warn("close duplicate migration socket")
 		}
 		c.dupSocket = 0

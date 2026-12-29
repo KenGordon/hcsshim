@@ -1,4 +1,4 @@
-//go:build windows && (lcow || wcow)
+//go:build (windows && (lcow || wcow)) || linux
 
 package vm
 
@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Microsoft/go-winio"
+	"github.com/Microsoft/hcsshim/internal/gcs"
 	"github.com/Microsoft/hcsshim/internal/gcs/prot"
 	hcsschema "github.com/Microsoft/hcsshim/internal/hcs/schema2"
 	hcs "github.com/Microsoft/hcsshim/internal/hcs/v2"
@@ -132,7 +132,7 @@ func (c *Controller) StartWithMigrationOptions(ctx context.Context, config *hcs.
 	}
 
 	// Arm the host-side GCS listener before start so the guest's dial cannot race it.
-	if err := c.guest.PrepareConnection(winio.VsockServiceID(prot.LinuxGcsVsockPort)); err != nil {
+	if err := c.guest.PrepareConnection(gcs.VsockServiceID(prot.LinuxGcsVsockPort)); err != nil {
 		return fmt.Errorf("prepare destination gcs connection: %w", err)
 	}
 

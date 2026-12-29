@@ -1,4 +1,4 @@
-//go:build windows && lcow
+//go:build (windows && lcow) || linux
 
 package service
 
@@ -141,18 +141,13 @@ func (s *Service) createInternal(ctx context.Context, request *task.CreateTaskRe
 			return nil, fmt.Errorf("pod controller for pod %s already exists: %w", sid, errdefs.ErrAlreadyExists)
 		}
 
-		// Validate that required config fields are present for a sandbox.
-		if spec.Windows == nil || spec.Windows.Network == nil {
-			return nil, fmt.Errorf("spec is missing required Windows network configuration: %w", errdefs.ErrInvalidArgument)
-		}
-
-		// If any unsupported param is specified, return an explicit error.
-		if len(spec.Windows.Network.EndpointList) > 0 {
-			return nil, fmt.Errorf("spec has unsupported network configuration: endpoints should not be part of spec: %w", errdefs.ErrInvalidArgument)
+		netNS, err := podNetworkNamespace(&spec)
+		if err != nil {
+			return nil, err
 		}
 
 		// Create a new pod.
-		podCtrl := pod.New(sid, spec.Windows.Network.NetworkNamespace, s.vmController)
+		podCtrl := pod.New(sid, netNS, s.vmController)
 
 		// Setup network for the pod based on the provided namespace.
 		err = podCtrl.SetupNetwork(ctx)
@@ -701,6 +696,10 @@ func (s *Service) statsInternal(ctx context.Context, request *task.StatsRequest)
 
 // shutdownInternal is a no-op; shim teardown is deferred to SandboxService.ShutdownSandbox.
 func (s *Service) shutdownInternal(ctx context.Context, request *task.ShutdownRequest) (*emptypb.Empty, error) {
+	if s.isImplicitSandbox(request.ID) {
+		return &emptypb.Empty{}, s.shutdownImplicitSandbox(ctx)
+	}
+
 	// Because this shim strictly implements the Sandbox API,
 	// the TaskService no longer has the authority to shut down the shim process.
 	// Shim teardown is completely deferred to SandboxService.ShutdownSandbox.
