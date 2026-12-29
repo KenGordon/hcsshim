@@ -1,115 +1,45 @@
-// gcsprobe is a minimal Linux host-side GCS bridge probe for the Linux-host
-// port. It listens on an OpenVMM hybrid-vsock Unix socket for the guest's GCS
-// bridge connection and runs the same cold-start sequence as the Windows host
-// (internal/gcs GuestConnection.connect): NegotiateProtocol, then Create and
-// Start on the null container when the guest asks for them.
+// gcsprobe is a Linux host-side bring-up tool for the Linux-host port. It
+// listens on OpenVMM hybrid-vsock Unix sockets for the guest's GCS bridge
+// connection and connects to GCS with internal/gcs (GuestConnection), the
+// same client the Windows host uses.
 //
 // It also serves the guest's other vsock ports (see ports.go): entropy for
 // init's -e option, and vsockexec text streams such as boot progress on 2056.
+// With -vmservice it creates the VM through OpenVMM's ttrpc VM service
+// (vm.go), and can hot-plug test disks (-scsi-test) or run a container from an
+// OCI image archive (-container-test, container.go).
 //
-// It is a bring-up tool, not the host implementation; it reuses only the wire
-// types in internal/gcs/prot.
+// It is a bring-up tool, not the host implementation.
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/Microsoft/hcsshim/internal/gcs/prot"
-)
+	"github.com/sirupsen/logrus"
 
-const (
-	protocolVersion = 4
-	nullContainerID = "00000000-0000-0000-0000-000000000000"
+	"github.com/Microsoft/hcsshim/internal/gcs"
+	"github.com/Microsoft/hcsshim/internal/gcs/prot"
 )
 
 // hvsockServiceID returns the Hyper-V socket service GUID for a vsock port,
 // which OpenVMM appends to --vmbus-vsock-path to name the host Unix socket.
 func hvsockServiceID(port uint32) string {
-	return fmt.Sprintf("%08x-facb-11e6-bd58-64006a7986d3", port)
+	return gcs.VsockServiceID(port).String()
 }
 
-type conn struct {
-	rw     io.ReadWriter
-	nextID int64
-}
-
-func (c *conn) rpc(proc prot.RPCProc, req, resp interface{}) (time.Duration, error) {
-	c.nextID++
-	id := c.nextID
-	var buf bytes.Buffer
-	var h [prot.HdrSize]byte
-	binary.LittleEndian.PutUint32(h[prot.HdrOffType:], uint32(prot.MsgType(proc)|prot.MsgTypeRequest))
-	binary.LittleEndian.PutUint64(h[prot.HdrOffID:], uint64(id))
-	buf.Write(h[:])
-	if err := json.NewEncoder(&buf).Encode(req); err != nil {
-		return 0, err
-	}
-	binary.LittleEndian.PutUint32(buf.Bytes()[prot.HdrOffSize:], uint32(buf.Len()))
-	start := time.Now()
-	if _, err := buf.WriteTo(c.rw); err != nil {
-		return 0, fmt.Errorf("write %s: %w", proc, err)
-	}
-	for {
-		typ, rid, body, err := readMessage(c.rw)
-		if err != nil {
-			return 0, fmt.Errorf("read %s response: %w", proc, err)
-		}
-		if typ&prot.MsgTypeMask != prot.MsgTypeResponse || rid != id {
-			log.Printf("ignoring %s id=%d: %s", typ, rid, body)
-			continue
-		}
-		if prot.RPCProc(typ&^prot.MsgTypeMask) != proc {
-			return 0, fmt.Errorf("response type %s for %s", typ, proc)
-		}
-		log.Printf("%s response (%s): %s", proc, time.Since(start), bytes.TrimSpace(body))
-		if err := json.Unmarshal(body, resp); err != nil {
-			return 0, fmt.Errorf("decode %s response: %w", proc, err)
-		}
-		return time.Since(start), nil
-	}
-}
-
-func readMessage(r io.Reader) (prot.MsgType, int64, []byte, error) {
-	var h [prot.HdrSize]byte
-	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return 0, 0, nil, err
-	}
-	typ := prot.MsgType(binary.LittleEndian.Uint32(h[prot.HdrOffType:]))
-	n := binary.LittleEndian.Uint32(h[prot.HdrOffSize:])
-	id := int64(binary.LittleEndian.Uint64(h[prot.HdrOffID:]))
-	if n < prot.HdrSize || n > prot.MaxMsgSize {
-		return 0, 0, nil, fmt.Errorf("invalid message size %d", n)
-	}
-	b := make([]byte, n-prot.HdrSize)
-	if _, err := io.ReadFull(r, b); err != nil {
-		return 0, 0, nil, err
-	}
-	return typ, id, b, nil
-}
-
-func checkResult(proc prot.RPCProc, r *prot.ResponseBase) error {
-	if r.Result != 0 {
-		return fmt.Errorf("%s failed: result 0x%08x: %s", proc, uint32(r.Result), r.ErrorMessage)
-	}
-	return nil
-}
-
-// serveBridge accepts the guest's GCS bridge connection on l, runs the cold
-// start and then holds the bridge open. During the hold, during (if set) runs
-// alongside; its error fails the probe.
-func serveBridge(l *net.UnixListener, timeout, hold time.Duration, during func() error) error {
+// serveBridge accepts the guest's GCS bridge connection on l and connects to
+// GCS with internal/gcs. during (if set) then runs with the connection; the
+// bridge is held open until hold has passed since the connection, or the
+// guest closes it.
+func serveBridge(l *net.UnixListener, prefix string, timeout, hold time.Duration, during func(*gcs.GuestConnection) error) error {
 	if err := l.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err
 	}
@@ -117,78 +47,41 @@ func serveBridge(l *net.UnixListener, timeout, hold time.Duration, during func()
 	if err != nil {
 		return fmt.Errorf("accept GCS bridge: %w", err)
 	}
-	defer uc.Close()
 	accepted := time.Now()
 	log.Printf("GCS bridge connected")
-	if err := uc.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return err
-	}
-	c := &conn{rw: uc}
 
-	var neg prot.NegotiateProtocolResponse
-	if _, err := c.rpc(prot.RPCNegotiateProtocol, &prot.NegotiateProtocolRequest{
-		RequestBase:    prot.RequestBase{ContainerID: nullContainerID},
-		MinimumVersion: protocolVersion,
-		MaximumVersion: protocolVersion,
-	}, &neg); err != nil {
-		return err
+	logger := logrus.New()
+	logger.SetOutput(os.Stderr)
+	logger.SetLevel(logrus.InfoLevel)
+	gcc := &gcs.GuestConnectionConfig{
+		Conn: uc,
+		Log:  logrus.NewEntry(logger),
+		IoListen: func(port uint32) (net.Listener, error) {
+			return listenHybrid(prefix, port)
+		},
 	}
-	if err := checkResult(prot.RPCNegotiateProtocol, &neg.ResponseBase); err != nil {
-		return err
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	gc, err := gcc.Connect(ctx, true)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("GCS connect: %w", err)
 	}
-	if neg.Version != protocolVersion {
-		return fmt.Errorf("negotiated version %d, want %d", neg.Version, protocolVersion)
-	}
-	caps, _ := json.Marshal(neg.Capabilities)
-	log.Printf("negotiated protocol v%d; os=%q capabilities=%s", neg.Version, neg.Capabilities.RuntimeOsType, caps)
+	defer gc.Close()
+	caps, _ := json.Marshal(gc.Capabilities())
+	log.Printf("GCS connected (internal/gcs) in %s: protocol v%d os=%q guest capabilities=%s",
+		time.Since(accepted), gc.Protocol(), gc.OS(), caps)
 
-	if neg.Capabilities.SendHostCreateMessage {
-		var resp prot.ResponseBase
-		if _, err := c.rpc(prot.RPCCreate, &prot.ContainerCreate{
-			RequestBase:     prot.RequestBase{ContainerID: nullContainerID},
-			ContainerConfig: prot.AnyInString{Value: &prot.UvmConfig{SystemType: "Container"}},
-		}, &resp); err != nil {
-			return err
-		}
-		if err := checkResult(prot.RPCCreate, &resp); err != nil {
-			return err
-		}
-		if neg.Capabilities.SendHostStartMessage {
-			var resp prot.ResponseBase
-			if _, err := c.rpc(prot.RPCStart, &prot.RequestBase{ContainerID: nullContainerID}, &resp); err != nil {
-				return err
-			}
-			if err := checkResult(prot.RPCStart, &resp); err != nil {
-				return err
-			}
-		}
-	}
-	log.Printf("GCS cold start complete %s after connect", time.Since(accepted))
-
-	duringErr := make(chan error, 1)
+	var duringErr error
 	if during != nil {
-		go func() { duringErr <- during() }()
-	} else {
-		duringErr <- nil
+		duringErr = during(gc)
 	}
-	if hold > 0 {
-		// Keep the bridge open, logging any guest notifications.
-		_ = uc.SetDeadline(time.Now().Add(hold))
-		for {
-			typ, id, b, err := readMessage(uc)
-			if err != nil {
-				var ne net.Error
-				if errors.As(err, &ne) && ne.Timeout() {
-					break
-				}
-				// The VM shutting down closes the bridge; the cold start already passed.
-				log.Printf("bridge closed during hold: %v", err)
-				break
-			}
-			log.Printf("guest message %s id=%d: %s", typ, id, bytes.TrimSpace(b))
-		}
+	for time.Since(accepted) < hold && gc.IsBridgeConnected() {
+		time.Sleep(200 * time.Millisecond)
 	}
-	return <-duringErr
+	if !gc.IsBridgeConnected() {
+		log.Printf("bridge closed by the guest")
+	}
+	return duringErr
 }
 
 var exitCode int
@@ -214,6 +107,7 @@ func probeMain() {
 	flag.UintVar(&vo.cpus, "cpus", 2, "guest processors (with -vmservice)")
 	flag.Uint64Var(&vo.memoryMB, "memory-mb", 1024, "guest memory (with -vmservice)")
 	flag.BoolVar(&vo.scsiTest, "scsi-test", false, "after the cold start, hot-add and remove test disks and check the guest sees them (with -vmservice; needs -log-port 2056)")
+	image := flag.String("container-test", "", "after the cold start, run a container from this OCI image archive (ctr images export) and check its output (with -vmservice)")
 	flag.Parse()
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
 	if *prefix == "" {
@@ -228,7 +122,7 @@ func probeMain() {
 		log.Fatal(err)
 	}
 	log.Printf("listening for GCS bridge on %s", bl.Addr())
-	var during func() error
+	var tests []func(*gcs.GuestConnection) error
 	if vo.rpc != "" {
 		vo.workDir = *logDir
 		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
@@ -243,16 +137,31 @@ func probeMain() {
 		if err != nil {
 			side.close()
 			log.Printf("FAIL: %v", err)
-			os.Exit(1)
+			exitCode = 1
+			return
 		}
 		defer vm.teardown(context.Background())
 		if vo.scsiTest {
-			during = func() error {
+			tests = append(tests, func(*gcs.GuestConnection) error {
 				return vm.scsiHotplugTest(context.Background(), vo.workDir, side, 30*time.Second)
+			})
+		}
+		if *image != "" {
+			tests = append(tests, func(gc *gcs.GuestConnection) error {
+				return vm.containerTest(context.Background(), gc, *image, vo.workDir, *timeout)
+			})
+		}
+	} else if vo.scsiTest || *image != "" {
+		log.Fatal("-scsi-test and -container-test need -vmservice")
+	}
+	err = serveBridge(bl, *prefix, *timeout, *hold, func(gc *gcs.GuestConnection) error {
+		for _, t := range tests {
+			if err := t(gc); err != nil {
+				return err
 			}
 		}
-	}
-	err = serveBridge(bl, *timeout, *hold, during)
+		return nil
+	})
 	bl.Close()
 	if stages := side.close(); len(stages) > 0 {
 		log.Printf("stages: %s (last: %s)", strings.Join(stages, ", "), stages[len(stages)-1])

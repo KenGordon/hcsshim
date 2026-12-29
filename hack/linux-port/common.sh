@@ -42,6 +42,8 @@ LP_ALPINE_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a5
 # (upstream ea38b80128a452a59406815d2c9ae8f880e263b8, CI run 50183106270,
 # artifact x64-linux-musl-openvmm). Set LP_OPENVMM in env.sh to a local copy.
 LP_OPENVMM_SHA256=46b7dc65979fa67e8c38b491b8664fa83e5bb9b68f823ac01b4da4a1f33ed2c2
+# build-openvmm.sh builds this commit plus openvmm-patches/ on the host.
+LP_OPENVMM_COMMIT=ea38b80128a452a59406815d2c9ae8f880e263b8
 
 # containerd integration (containerd.sh). Upstream static release builds.
 LP_CONTAINERD_23=2.3.9

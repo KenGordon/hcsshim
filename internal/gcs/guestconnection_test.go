@@ -1,5 +1,3 @@
-//go:build windows
-
 package gcs
 
 import (
@@ -13,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Microsoft/go-winio"
 	"github.com/Microsoft/go-winio/pkg/guid"
 	"github.com/Microsoft/hcsshim/internal/gcs/prot"
 	"github.com/Microsoft/hcsshim/internal/ot"
@@ -23,18 +20,6 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
-
-const pipePortFmt = `\\.\pipe\gctest-port-%d`
-
-func npipeIoListen(port uint32) (net.Listener, error) {
-	return winio.ListenPipe(fmt.Sprintf(pipePortFmt, port), &winio.PipeConfig{
-		MessageMode: true,
-	})
-}
-
-func dialPort(port uint32) (net.Conn, error) {
-	return winio.DialPipe(fmt.Sprintf(pipePortFmt, port), nil)
-}
 
 func simpleGcs(t *testing.T, rwc io.ReadWriteCloser, negotiated chan<- struct{}) {
 	t.Helper()

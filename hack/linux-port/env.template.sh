@@ -8,3 +8,5 @@ LP_SSH_CONFIG=/path/to/ssh_config
 LP_SSH_HOST=uvmtester
 # Working directory on the remote host, relative to its home directory.
 # LP_REMOTE_DIR=hcsshim-linux-port
+# Local clone of github.com/microsoft/openvmm, for build-openvmm.sh.
+# LP_OPENVMM_SRC=/path/to/openvmm

@@ -19,12 +19,13 @@ import (
 
 	"github.com/Microsoft/hcsshim/ext4/tar2ext4"
 	"github.com/Microsoft/hcsshim/internal/openvmm/vmservice"
+	"github.com/Microsoft/hcsshim/internal/protocol/guestrequest"
 )
 
-// placeholderLUN holds a tiny disk at VM creation, because OpenVMM's VM
-// service only creates the SCSI controller when CreateVM lists a disk. It is
-// removed again before the guest starts.
-const placeholderLUN = 63
+// The SCSI controller is declared with the VMBus instance ID HCS gives LCOW
+// controller 0 (guestrequest.ScsiControllerGuids[0]), since the guest finds
+// the controller for a MappedVirtualDisk by it. Declaring it needs the
+// scsi_controllers field from hack/linux-port/openvmm-patches.
 
 type vmOptions struct {
 	rpc, kernel, initrd, cmdline, workDir string
@@ -63,10 +64,6 @@ func (v *vmClient) create(ctx context.Context, o vmOptions, vsockPrefix string) 
 	b, _ := protojson.Marshal(caps)
 	log.Printf("VM service capabilities: %s", b)
 
-	placeholder := filepath.Join(o.workDir, "placeholder.img")
-	if err := os.WriteFile(placeholder, make([]byte, 1<<20), 0o600); err != nil {
-		return err
-	}
 	req := &vmservice.CreateVMRequest{
 		LogId: "gcsprobe",
 		Config: &vmservice.VMConfig{
@@ -77,8 +74,8 @@ func (v *vmClient) create(ctx context.Context, o vmOptions, vsockPrefix string) 
 				InitrdPath:    o.initrd,
 				KernelCmdline: o.cmdline,
 			}},
-			DevicesConfig: &vmservice.DevicesConfig{ScsiDisks: []*vmservice.SCSIDisk{{
-				Controller: 0, Lun: placeholderLUN, HostPath: placeholder, ReadOnly: true,
+			DevicesConfig: &vmservice.DevicesConfig{ScsiControllers: []*vmservice.SCSIControllerConfig{{
+				Controller: 0, InstanceId: guestrequest.ScsiControllerGuids[0],
 			}}},
 			HvsocketConfig: &vmservice.HVSocketConfig{Path: vsockPrefix},
 		},
@@ -88,9 +85,6 @@ func (v *vmClient) create(ctx context.Context, o vmOptions, vsockPrefix string) 
 		return fmt.Errorf("CreateVM: %w", err)
 	}
 	log.Printf("CreateVM done in %s", time.Since(start))
-	if err := v.scsi(ctx, vmservice.ModifyType_REMOVE, placeholderLUN, placeholder, true); err != nil {
-		return fmt.Errorf("remove placeholder disk: %w", err)
-	}
 	if _, err := v.svc.ResumeVM(ctx, &emptypb.Empty{}); err != nil {
 		return fmt.Errorf("ResumeVM: %w", err)
 	}

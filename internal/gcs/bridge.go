@@ -1,5 +1,3 @@
-//go:build windows
-
 package gcs
 
 import (
@@ -14,11 +12,11 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/attribute"
-	"golang.org/x/sys/windows"
 
 	"github.com/Microsoft/hcsshim/internal/gcs/prot"
 	"github.com/Microsoft/hcsshim/internal/log"
@@ -235,7 +233,7 @@ type rpcError struct {
 func (err *rpcError) Error() string {
 	msg := err.message
 	if msg == "" {
-		msg = windows.Errno(err.result).Error()
+		msg = resultMessage(err.result)
 	}
 	return "guest RPC failure: " + msg
 }
@@ -247,7 +245,7 @@ func (err *rpcError) Unwrap() error {
 	// match the canonical syscall.Errno constants used with errors.Is
 	// (e.g. hcs.ErrComputeSystemDoesNotExist). Convert via uint32 to keep
 	// the code zero-extended.
-	return windows.Errno(uint32(err.result))
+	return syscall.Errno(uint32(err.result))
 }
 
 // Err returns the RPC's result. This may be a transport error or an error from
@@ -370,10 +368,6 @@ func readMessage(r io.Reader) (int64, prot.MsgType, []byte, error) {
 	return id, typ, b, nil
 }
 
-func isLocalDisconnectError(err error) bool {
-	return errors.Is(err, windows.WSAECONNABORTED)
-}
-
 func (brdg *bridge) recvLoop() error {
 	br := bufio.NewReader(brdg.conn.Load().(io.ReadWriteCloser))
 	for {
@@ -407,7 +401,7 @@ func (brdg *bridge) recvLoop() error {
 					brdg.log.WithFields(logrus.Fields{
 						"message-id":     id,
 						"result":         rec.Result,
-						"result-message": windows.Errno(rec.Result).Error(),
+						"result-message": resultMessage(rec.Result),
 						"error-message":  rec.Message,
 						"stack":          rec.StackTrace,
 						"module":         rec.ModuleName,

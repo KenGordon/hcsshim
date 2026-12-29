@@ -308,6 +308,18 @@ message DevicesConfig {
     // Single-port console devices, enumerated by the guest as hvc0, hvc1, and
     // so on in list order.
     repeated VirtioConsoleConfig virtio_consoles = 6;
+    // VMBus SCSI controllers to create, each with a caller-chosen instance ID
+    // (as HCS's Scsi map allows). A declared controller is created even when
+    // it has no disks, so disks can be hot-added to it later. If no
+    // controller is declared, disks on controller 0 use a default controller.
+    repeated SCSIControllerConfig scsi_controllers = 7;
+}
+
+message SCSIControllerConfig {
+    // Controller index, as used by SCSIDisk.controller.
+    uint32 controller = 1;
+    // VMBus instance ID (GUID) for the controller.
+    string instance_id = 2;
 }
 
 // An endpoint PCIe device function. Attached behind a port in the topology

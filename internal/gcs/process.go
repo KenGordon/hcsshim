@@ -1,5 +1,3 @@
-//go:build windows
-
 package gcs
 
 import (
@@ -11,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Microsoft/go-winio"
 	"github.com/Microsoft/hcsshim/internal/cow"
 	"github.com/Microsoft/hcsshim/internal/gcs/prot"
 	"github.com/Microsoft/hcsshim/internal/log"
@@ -99,7 +96,7 @@ func (gc *GuestConnection) exec(ctx context.Context, cid string, params interfac
 		if err != nil {
 			return nil, err
 		}
-		g := winio.VsockServiceID(vsockSettings.StdIn)
+		g := VsockServiceID(vsockSettings.StdIn)
 		hvsockSettings.StdIn = &g
 	}
 	if bp.CreateStdOutPipe {
@@ -107,7 +104,7 @@ func (gc *GuestConnection) exec(ctx context.Context, cid string, params interfac
 		if err != nil {
 			return nil, err
 		}
-		g := winio.VsockServiceID(vsockSettings.StdOut)
+		g := VsockServiceID(vsockSettings.StdOut)
 		hvsockSettings.StdOut = &g
 	}
 	if bp.CreateStdErrPipe {
@@ -115,7 +112,7 @@ func (gc *GuestConnection) exec(ctx context.Context, cid string, params interfac
 		if err != nil {
 			return nil, err
 		}
-		g := winio.VsockServiceID(vsockSettings.StdErr)
+		g := VsockServiceID(vsockSettings.StdErr)
 		hvsockSettings.StdErr = &g
 	}
 	// Snapshot the per-stream vsock ports so the live-migration snapshot

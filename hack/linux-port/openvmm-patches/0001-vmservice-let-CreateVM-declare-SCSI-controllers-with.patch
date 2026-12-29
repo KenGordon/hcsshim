@@ -1,0 +1,178 @@
+From aa7eacc3eb2f4c8630a4f8a706d74be3ee434d1b Mon Sep 17 00:00:00 2001
+From: Ken Gordon <kegordo@microsoft.com>
+Date: Tue, 29 Dec 2026 22:10:25 +0000
+Subject: [PATCH] vmservice: let CreateVM declare SCSI controllers with
+ instance IDs
+
+HCS-style hosts (hcsshim LCOW) address SCSI controllers by index and give
+each a well-known VMBus instance ID that the guest uses to find it. Add
+DevicesConfig.scsi_controllers so callers can declare controllers (index
+plus instance ID). Declared controllers are created even with no disks, so
+disks can be hot-added to them later, and ModifyResource SCSIDisk now uses
+the disk's controller index. Without declarations, behaviour is unchanged:
+disks on controller 0 get the default controller.
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+Signed-off-by: Ken Gordon <kegordo@microsoft.com>
+---
+ openvmm/openvmm_entry/src/ttrpc/mod.rs        | 64 ++++++++++++++-----
+ .../src/vmservice.proto                       | 12 ++++
+ 2 files changed, 59 insertions(+), 17 deletions(-)
+
+diff --git a/openvmm/openvmm_entry/src/ttrpc/mod.rs b/openvmm/openvmm_entry/src/ttrpc/mod.rs
+index 018aeed9f..5860f4d9c 100644
+--- a/openvmm/openvmm_entry/src/ttrpc/mod.rs
++++ b/openvmm/openvmm_entry/src/ttrpc/mod.rs
+@@ -595,7 +595,7 @@ struct Vm {
+     worker_rpc: mesh::Sender<VmRpc>,
+     shutdown_rpc: Option<mesh::Sender<ShutdownRpc>>,
+     acpi_power_button_rpc: Option<mesh::Sender<PowerButtonRpc>>,
+-    scsi_rpc: Option<mesh::Sender<ScsiControllerRequest>>,
++    scsi_rpc: std::collections::HashMap<u32, mesh::Sender<ScsiControllerRequest>>,
+     consomme_rpc: std::collections::HashMap<Guid, mesh::Sender<ConsommeRequest>>,
+     iommufds: Arc<IommufdContexts>,
+ }
+@@ -686,7 +686,7 @@ fn validate_platform_config(config: &vmservice::VmConfig) -> anyhow::Result<()>
+         );
+         if let Some(devices) = &config.devices_config {
+             anyhow::ensure!(
+-                devices.scsi_disks.is_empty(),
++                devices.scsi_disks.is_empty() && devices.scsi_controllers.is_empty(),
+                 "SCSI disks require VMBus; use PCIe NVMe or virtio-blk instead"
+             );
+             anyhow::ensure!(
+@@ -1537,28 +1537,53 @@ async fn create_vm_inner(
+             None
+         };
+ 
+-        let mut scsi_rpc = None;
++        let mut scsi_rpc = std::collections::HashMap::new();
+         let mut consomme_rpc = std::collections::HashMap::new();
+         if let Some(devices_config) = req_config.devices_config {
+-            if !devices_config.scsi_disks.is_empty() {
+-                let mut devices = Vec::new();
+-                for disk in devices_config.scsi_disks {
+-                    devices.push(make_disk_config(disk).await?);
++            let mut controllers = std::collections::BTreeMap::new();
++            for controller in devices_config.scsi_controllers {
++                let instance_id: Guid = controller.instance_id.parse().with_context(|| {
++                    format!(
++                        "invalid instance ID for scsi controller {}",
++                        controller.controller
++                    )
++                })?;
++                if controllers
++                    .insert(controller.controller, instance_id)
++                    .is_some()
++                {
++                    bail!("duplicate scsi controller {}", controller.controller);
++                }
++            }
++            let mut disks = std::collections::BTreeMap::<u32, Vec<_>>::new();
++            for disk in devices_config.scsi_disks {
++                let controller = disk.controller;
++                if !controllers.contains_key(&controller) {
++                    if controller != 0 {
++                        bail!("scsi disk on undeclared controller {controller}");
++                    }
++                    controllers.insert(0, DEFAULT_SCSI_INSTANCE_ID);
+                 }
++                disks
++                    .entry(controller)
++                    .or_default()
++                    .push(make_disk_config(disk).await?);
++            }
++            for (controller, instance_id) in controllers {
+                 let (send, recv) = mesh::channel();
+                 config.vmbus_devices.push((
+                     DeviceVtl::Vtl0,
+                     ScsiControllerHandle {
+-                        instance_id: guid::guid!("ba6163d9-04a1-4d29-b605-72e2ffb1dc7f"),
++                        instance_id,
+                         max_sub_channel_count: 0,
+-                        devices,
++                        devices: disks.remove(&controller).unwrap_or_default(),
+                         io_queue_depth: None,
+                         requests: Some(recv),
+                         poll_mode_queue_depth: None,
+                     }
+                     .into_resource(),
+                 ));
+-                scsi_rpc = Some(send);
++                scsi_rpc.insert(controller, send);
+             }
+ 
+             for nic in devices_config.nic_config {
+@@ -2217,10 +2242,11 @@ impl Future<Output = anyhow::Result<vmservice::ModifyResourceResponse>> + use<>,
+                 };
+ 
+                 if request.r#type == vmservice::ModifyType::Add as i32 {
+-                    if disk.controller != 0 {
+-                        anyhow::bail!("controller must be 0");
+-                    }
+-                    let scsi_rpc = vm.scsi_rpc.as_ref().context("no scsi controller")?.clone();
++                    let scsi_rpc = vm
++                        .scsi_rpc
++                        .get(&disk.controller)
++                        .with_context(|| format!("no scsi controller {}", disk.controller))?
++                        .clone();
+                     Ok(async move {
+                         let config = make_disk_config(disk).await?;
+                         scsi_rpc
+@@ -2233,8 +2259,8 @@ impl Future<Output = anyhow::Result<vmservice::ModifyResourceResponse>> + use<>,
+                 } else if request.r#type == vmservice::ModifyType::Remove as i32 {
+                     let recv = vm
+                         .scsi_rpc
+-                        .as_ref()
+-                        .context("no scsi controller")?
++                        .get(&disk.controller)
++                        .with_context(|| format!("no scsi controller {}", disk.controller))?
+                         .call_failable(ScsiControllerRequest::RemoveDevice, scsi_path);
+                     Ok(async move {
+                         recv.await.map_err(anyhow::Error::from)?;
+@@ -2675,6 +2701,10 @@ fn parse_nic_config(
+     })
+ }
+ 
++/// Instance ID of the SCSI controller created for disks on controller 0 when
++/// the request declares no controllers.
++const DEFAULT_SCSI_INSTANCE_ID: Guid = guid::guid!("ba6163d9-04a1-4d29-b605-72e2ffb1dc7f");
++
+ async fn make_disk_config(disk: vmservice::ScsiDisk) -> anyhow::Result<ScsiDeviceAndPath> {
+     Ok(ScsiDeviceAndPath {
+         path: storvsp_resources::ScsiPath {
+@@ -4474,7 +4504,7 @@ fn service(
+                 worker_rpc,
+                 shutdown_rpc,
+                 acpi_power_button_rpc: None,
+-                scsi_rpc: None,
++                scsi_rpc: Default::default(),
+                 consomme_rpc: Default::default(),
+                 iommufds: Arc::new(IommufdContexts::default()),
+             })),
+diff --git a/openvmm/openvmm_ttrpc_vmservice/src/vmservice.proto b/openvmm/openvmm_ttrpc_vmservice/src/vmservice.proto
+index cbc58f7bf..ae05c85a4 100644
+--- a/openvmm/openvmm_ttrpc_vmservice/src/vmservice.proto
++++ b/openvmm/openvmm_ttrpc_vmservice/src/vmservice.proto
+@@ -308,6 +308,18 @@ message DevicesConfig {
+     // Single-port console devices, enumerated by the guest as hvc0, hvc1, and
+     // so on in list order.
+     repeated VirtioConsoleConfig virtio_consoles = 6;
++    // VMBus SCSI controllers to create, each with a caller-chosen instance ID
++    // (as HCS's Scsi map allows). A declared controller is created even when
++    // it has no disks, so disks can be hot-added to it later. If no
++    // controller is declared, disks on controller 0 use a default controller.
++    repeated SCSIControllerConfig scsi_controllers = 7;
++}
++
++message SCSIControllerConfig {
++    // Controller index, as used by SCSIDisk.controller.
++    uint32 controller = 1;
++    // VMBus instance ID (GUID) for the controller.
++    string instance_id = 2;
+ }
+ 
+ // An endpoint PCIe device function. Attached behind a port in the topology
+-- 
+2.54.0 (Apple Git-157)
+

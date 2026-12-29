@@ -3,15 +3,22 @@
 Items to raise with OpenVMM upstream (pinned revision `ea38b80`, MSHV on an
 Azure Linux 3.0 L1). Each lists the workaround the port uses today.
 
-1. **VM service creates the SCSI controller only if `CreateVM` lists a disk.**
-   hcsshim starts LCOW UVMs with empty SCSI controllers and hot-adds the
-   scratch and layers. Ask: create the controller when VMBus is enabled, or
-   add an explicit controller list to `DevicesConfig`. Workaround: create the
-   VM with a 1 MiB placeholder disk at LUN 63 and remove it before
-   `ResumeVM` (`gcsprobe/vm.go`).
-2. **One SCSI controller (`controller must be 0`).** hcsshim's LCOW path uses
-   up to four controllers of 64 LUNs. Ask: multiple controllers, matching the
-   HCS document's `Scsi` map. Workaround: one controller, at most 64 disks.
+1. **SCSI controllers: created only if `CreateVM` lists a disk, only
+   controller 0, and with a fixed VMBus instance ID** (`ba6163d9-…`).
+   hcsshim starts LCOW UVMs with empty SCSI controllers, hot-adds the scratch
+   and layers to them, and uses up to four controllers. The guest (GCS) finds
+   controller N by the instance ID HCS gives it
+   (`guestrequest.ScsiControllerGuids[N]`, for N=0
+   `df6d0690-79e5-55b6-a5ec-c1e2f77f580a`), so with OpenVMM's fixed ID a
+   `MappedVirtualDisk` request cannot find its disk.
+   **Fix (proposed upstream):** `openvmm-patches/0001-…` adds
+   `DevicesConfig.scsi_controllers` (index plus instance ID). Declared
+   controllers are created even with no disks, and `SCSIDisk.controller`
+   selects one; undeclared requests behave as before. `build-openvmm.sh`
+   builds the patched binary and `internal/openvmm/vmservice` carries the
+   new field. (Before the patch the port used a 1 MiB placeholder disk at LUN
+   63, removed before `ResumeVM`.)
+2. (Merged into 1.)
 3. **The VM service picks the hypervisor itself** (`choose_hypervisor()`),
    ignoring `--hypervisor`. On the L1 `/dev/kvm` is absent, so it picks MSHV,
    but the port requires MSHV never to fall back to KVM. Ask: honour

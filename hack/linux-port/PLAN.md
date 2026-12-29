@@ -98,7 +98,7 @@ Can start in parallel with M1 (artifact build and inventory need no OpenVMM runn
 - [ ] M3.3 Serial policy for confidential mode (may be off); readiness via vsock.
 
 ### M4 — Linux host port in hcsshim (this repo)
-- [ ] M4.1 Make `internal/gcs` (host-side bridge client) and protocol packages build for `linux` without changing wire protocol; move Windows-only pieces behind `windows` build tags. Lint with `GOOS=linux` and `windows`.
+- [x] M4.1 Make `internal/gcs` (host-side bridge client) and protocol packages build for `linux` without changing wire protocol; move Windows-only pieces behind `windows` build tags. Lint with `GOOS=linux` and `windows`. Done in M5.2.
 - [ ] M4.2 Add a Linux VM-launch package for OpenVMM (narrow, VMM-specific; not an HCS emulation layer). Do **not** drive the interactive REPL that uvmtester uses. Use a supported management interface: check OpenVMM's ttrpc/gRPC VM service (what Kata's OpenVMM integration uses), and influence OpenVMM upstream where it's missing. Linux-host build tag naming must not be confused with `lcow` (which means Windows host).
 - [ ] M4.3 Linux `uvm`-equivalent: create/start/stop UVM, vsock bridge, add SCSI/virtio-blk layers, send the **unchanged** security policy and fragments to GCS.
 - [ ] M4.4 Policy conformance: run identical CCE policy inputs/fragments through Windows-hosted and Linux-hosted guests and compare allow/deny decisions; add as tests.
@@ -149,10 +149,11 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
   - Verified on MSHV with serial off (`LP_SCSI_TEST=1`): `CreateVM` in about 53 ms; GCS handshake; hot-added an lcow-format `tar2ext4` `layer.vhd` (fixed VHD1, read-only) and a raw ext4 scratch (read-write); the guest saw each with its marker file within 1.5 s and saw each hot-remove; teardown and quit were clean.
   - Guest side: the startup script now streams `/dev/kmsg` on vsock 2058 and reports SCSI disks, rescanning like GCS (Linux does not see a hot-added disk until a rescan).
   - OpenVMM gaps are in `hack/linux-port/openvmm-gaps.md`: SCSI controller only exists if `CreateVM` lists a disk (workaround: placeholder disk removed before resume); a single SCSI controller; the VM service picks the hypervisor itself.
-- [ ] **M5.2 Portable host bridge (= M4.1).**
-  - Make `internal/gcs` and `internal/cow` build on Linux: replace the four `windows.Errno` uses, and accept a `net.Conn` from the Unix listener instead of an hvsock listener.
-  - Process stdio: GCS dials host vsock ports per process, so the host side listens on `<prefix>_<port GUID>` sockets.
-  - Exit: replace `gcsprobe` with a small harness on `internal/gcs.GuestConnection` that negotiates, mounts a hot-added layer disk via `ModifySettings`, creates a container from a pre-made `layer.vhd`, runs `echo hello`, and collects stdout and the exit code. This is the old M5.1 "pre-prepared layers, no snapshotter".
+- [x] **M5.2 Portable host bridge (= M4.1).** Done.
+  - `internal/gcs`, `internal/cow` and `jobobject.GroupAffinity` build on Linux, Windows and macOS; the wire protocol is unchanged. Windows-only pieces (`windows.Errno` messages, `HvsockIoListen`, `WSAECONNABORTED`) are in `_windows.go` files; `gcs.VsockServiceID` is a portable port-to-GUID mapping (a Windows test checks it matches winio's). The package tests run on Linux and macOS through Unix sockets.
+  - `gcsprobe` now uses `gcs.GuestConnection`, with per-process stdio on `<prefix>_<port GUID>` sockets via `IoListen`.
+  - `gcsprobe -container-test <oci archive>` (`LP_CONTAINER_TEST`) runs busybox as an LCOW container: tar2ext4 `layer.vhd` and ext4 scratch hot-added over SCSI, `MappedVirtualDisk`, `CombinedLayers`, `CreateContainer`, init process with stdout, and teardown in the shim's order. Init exits 0 about 190 ms after start.
+  - Found gap: GCS finds SCSI controllers by the HCS instance GUIDs, and OpenVMM's VM service used a fixed GUID and created the controller only alongside a disk. Fixed with an OpenVMM patch (`openvmm-patches/`, `DevicesConfig.scsi_controllers`), built by `build-openvmm.sh`. To upstream.
 - [ ] **M5.3 Linux VM backend.**
   - New Linux implementation of the granular `vmmanager` interfaces the controllers use: `LifetimeManager`, `SCSIManager`, `VMSocketManager` (hybrid vsock listeners), and a subset of `ResourceManager`, over the vmservice client.
   - Plan9, VSMB, VPMem, vPCI and named pipes report "not supported" at first.

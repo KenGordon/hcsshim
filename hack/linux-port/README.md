@@ -48,6 +48,33 @@ The script also streams the guest kernel log (`/dev/kmsg`) to vsock port 2058, a
 
 `LP_VM_API=vmservice` starts OpenVMM as a ttrpc VM service (`--rpc path=<run>/vm.sock,transport=ttrpc`) instead of passing the VM configuration on the command line. `gcsprobe -vmservice` then creates, resumes and tears down the VM through `internal/openvmm/vmservice`, the Go client generated from OpenVMM's `vmservice.proto`. This is the management interface hcsshim will use; the CLI and REPL are for exploration only. With `LP_SCSI_TEST=1` the probe also hot-adds an lcow-format `layer.vhd` (made with `tar2ext4`) and a raw ext4 scratch disk, waits for the guest to report each with its marker file, then removes them. Gaps found in OpenVMM are listed in [openvmm-gaps.md](openvmm-gaps.md).
 
+### Patched OpenVMM
+
+The port needs VM service features the pinned OpenVMM lacks (at present, SCSI
+controllers with HCS's instance IDs; see [openvmm-gaps.md](openvmm-gaps.md)).
+`build-openvmm.sh` builds the pinned commit plus `openvmm-patches/*.patch` on
+the host (set `LP_OPENVMM_SRC` to a local OpenVMM clone; it installs Rust
+under `~/$LP_REMOTE_DIR/toolchain` and the build packages with tdnf). Boot
+with `LP_OPENVMM_REMOTE=openvmm-src/src/target/release/openvmm` to use it.
+
+### Container test
+
+`LP_CONTAINER_TEST=<OCI image archive on the host>` (vmservice only, patched
+OpenVMM) runs the image as an LCOW container through `internal/gcs`, the way
+the shim does: each layer is converted with `tar2ext4` to a `layer.vhd`, the
+scratch is a raw ext4 disk, both are hot-added over SCSI and mapped with
+`MappedVirtualDisk`, combined with `CombinedLayers`, and the container's init
+process must print `hello from lcow` and exit 0. Make an archive with the
+private containerd:
+
+```sh
+./containerd.sh ctr images pull --platform linux/amd64 docker.io/library/busybox:1.37
+./containerd.sh ctr images export --platform linux/amd64 /tmp/busybox.oci.tar docker.io/library/busybox:1.37
+# then move it under ~/$LP_REMOTE_DIR/images on the host
+LP_VM_API=vmservice LP_SERIAL=0 LP_OPENVMM_REMOTE=openvmm-src/src/target/release/openvmm \
+  LP_CONTAINER_TEST=images/busybox-1.37.oci.tar ./boot-openvmm.sh
+```
+
 `-disable-time-sync` is passed because the Azure Linux base has no `chronyd`, which GCS otherwise retries every few seconds. With `--hv`, GCS finds the Hyper-V PTP clock; without `--hv` it has none and exits.
 
 OpenVMM connects to an existing listener; it does not create one. Unless `LP_GCS_PROBE=0`, the script cross-builds `gcsprobe/` on the Mac, copies it to the host, and starts it on the bridge socket before booting. The probe plays the host's role in the GCS bridge cold start: NegotiateProtocol v4, then Create and Start on the null container if the guest asks for them. The Linux GCS asks for neither. The probe then keeps the bridge open until the VM quits. The probe also serves init's entropy on port 1 and records the text streams on ports 2056 and 109 to `vsock-2056.log` and `vsock-109.log`, logging each `STAGE` line as it arrives. Its result appears as the `gcsprobe:` and `gcsprobe-stages:` lines in `run-info.txt` (the last stage shows how far the boot got), and the full log is in `probe.log`. It uses only the wire types in `internal/gcs/prot`, which now build on every OS.

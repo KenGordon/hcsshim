@@ -645,7 +645,7 @@ func (x VmgsConfig_ProvisionCondition) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use VmgsConfig_ProvisionCondition.Descriptor instead.
 func (VmgsConfig_ProvisionCondition) EnumDescriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{30, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{31, 0}
 }
 
 // Action for the VMM to take when the guest triggers a power event.
@@ -702,7 +702,7 @@ func (x VMConfig_GuestPowerAction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use VMConfig_GuestPowerAction.Descriptor instead.
 func (VMConfig_GuestPowerAction) EnumDescriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{60, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{61, 0}
 }
 
 type PropertiesVMRequest_PropertiesType int32
@@ -748,7 +748,7 @@ func (x PropertiesVMRequest_PropertiesType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PropertiesVMRequest_PropertiesType.Descriptor instead.
 func (PropertiesVMRequest_PropertiesType) EnumDescriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{73, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{74, 0}
 }
 
 type CapabilitiesVMResponse_Resource int32
@@ -809,7 +809,7 @@ func (x CapabilitiesVMResponse_Resource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CapabilitiesVMResponse_Resource.Descriptor instead.
 func (CapabilitiesVMResponse_Resource) EnumDescriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{75, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{76, 0}
 }
 
 type CapabilitiesVMResponse_SupportedGuestOS int32
@@ -855,7 +855,7 @@ func (x CapabilitiesVMResponse_SupportedGuestOS) Number() protoreflect.EnumNumbe
 
 // Deprecated: Use CapabilitiesVMResponse_SupportedGuestOS.Descriptor instead.
 func (CapabilitiesVMResponse_SupportedGuestOS) EnumDescriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{75, 1}
+	return file_vmservice_proto_rawDescGZIP(), []int{76, 1}
 }
 
 // Request a cooperative guest power-state change in a running VM through the selected
@@ -1864,8 +1864,13 @@ type DevicesConfig struct {
 	// Single-port console devices, enumerated by the guest as hvc0, hvc1, and
 	// so on in list order.
 	VirtioConsoles []*VirtioConsoleConfig `protobuf:"bytes,6,rep,name=virtio_consoles,json=virtioConsoles,proto3" json:"virtio_consoles,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// VMBus SCSI controllers to create, each with a caller-chosen instance ID
+	// (as HCS's Scsi map allows). A declared controller is created even when
+	// it has no disks, so disks can be hot-added to it later. If no
+	// controller is declared, disks on controller 0 use a default controller.
+	ScsiControllers []*SCSIControllerConfig `protobuf:"bytes,7,rep,name=scsi_controllers,json=scsiControllers,proto3" json:"scsi_controllers,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DevicesConfig) Reset() {
@@ -1940,6 +1945,67 @@ func (x *DevicesConfig) GetVirtioConsoles() []*VirtioConsoleConfig {
 	return nil
 }
 
+func (x *DevicesConfig) GetScsiControllers() []*SCSIControllerConfig {
+	if x != nil {
+		return x.ScsiControllers
+	}
+	return nil
+}
+
+type SCSIControllerConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Controller index, as used by SCSIDisk.controller.
+	Controller uint32 `protobuf:"varint,1,opt,name=controller,proto3" json:"controller,omitempty"`
+	// VMBus instance ID (GUID) for the controller.
+	InstanceId    string `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SCSIControllerConfig) Reset() {
+	*x = SCSIControllerConfig{}
+	mi := &file_vmservice_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SCSIControllerConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SCSIControllerConfig) ProtoMessage() {}
+
+func (x *SCSIControllerConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_vmservice_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SCSIControllerConfig.ProtoReflect.Descriptor instead.
+func (*SCSIControllerConfig) Descriptor() ([]byte, []int) {
+	return file_vmservice_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SCSIControllerConfig) GetController() uint32 {
+	if x != nil {
+		return x.Controller
+	}
+	return 0
+}
+
+func (x *SCSIControllerConfig) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
 // An endpoint PCIe device function. Attached behind a port in the topology
 // (PcieAttachment), or hot-added at runtime (AddPcieDevice).
 type PcieDeviceKind struct {
@@ -1956,7 +2022,7 @@ type PcieDeviceKind struct {
 
 func (x *PcieDeviceKind) Reset() {
 	*x = PcieDeviceKind{}
-	mi := &file_vmservice_proto_msgTypes[16]
+	mi := &file_vmservice_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1968,7 +2034,7 @@ func (x *PcieDeviceKind) String() string {
 func (*PcieDeviceKind) ProtoMessage() {}
 
 func (x *PcieDeviceKind) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[16]
+	mi := &file_vmservice_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1981,7 +2047,7 @@ func (x *PcieDeviceKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PcieDeviceKind.ProtoReflect.Descriptor instead.
 func (*PcieDeviceKind) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{16}
+	return file_vmservice_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PcieDeviceKind) GetKind() isPcieDeviceKind_Kind {
@@ -2067,7 +2133,7 @@ type VirtioDevice struct {
 
 func (x *VirtioDevice) Reset() {
 	*x = VirtioDevice{}
-	mi := &file_vmservice_proto_msgTypes[17]
+	mi := &file_vmservice_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2079,7 +2145,7 @@ func (x *VirtioDevice) String() string {
 func (*VirtioDevice) ProtoMessage() {}
 
 func (x *VirtioDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[17]
+	mi := &file_vmservice_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2092,7 +2158,7 @@ func (x *VirtioDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioDevice.ProtoReflect.Descriptor instead.
 func (*VirtioDevice) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{17}
+	return file_vmservice_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *VirtioDevice) GetKind() isVirtioDevice_Kind {
@@ -2278,7 +2344,7 @@ type VirtioMem struct {
 
 func (x *VirtioMem) Reset() {
 	*x = VirtioMem{}
-	mi := &file_vmservice_proto_msgTypes[18]
+	mi := &file_vmservice_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2290,7 +2356,7 @@ func (x *VirtioMem) String() string {
 func (*VirtioMem) ProtoMessage() {}
 
 func (x *VirtioMem) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[18]
+	mi := &file_vmservice_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2303,7 +2369,7 @@ func (x *VirtioMem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioMem.ProtoReflect.Descriptor instead.
 func (*VirtioMem) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{18}
+	return file_vmservice_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *VirtioMem) GetNode() uint32 {
@@ -2326,7 +2392,7 @@ type VirtioPmem struct {
 
 func (x *VirtioPmem) Reset() {
 	*x = VirtioPmem{}
-	mi := &file_vmservice_proto_msgTypes[19]
+	mi := &file_vmservice_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2338,7 +2404,7 @@ func (x *VirtioPmem) String() string {
 func (*VirtioPmem) ProtoMessage() {}
 
 func (x *VirtioPmem) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[19]
+	mi := &file_vmservice_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2351,7 +2417,7 @@ func (x *VirtioPmem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioPmem.ProtoReflect.Descriptor instead.
 func (*VirtioPmem) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{19}
+	return file_vmservice_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *VirtioPmem) GetBackend() *PmemBackend {
@@ -2383,7 +2449,7 @@ type PmemBackend struct {
 
 func (x *PmemBackend) Reset() {
 	*x = PmemBackend{}
-	mi := &file_vmservice_proto_msgTypes[20]
+	mi := &file_vmservice_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2395,7 +2461,7 @@ func (x *PmemBackend) String() string {
 func (*PmemBackend) ProtoMessage() {}
 
 func (x *PmemBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[20]
+	mi := &file_vmservice_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2408,7 +2474,7 @@ func (x *PmemBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PmemBackend.ProtoReflect.Descriptor instead.
 func (*PmemBackend) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{20}
+	return file_vmservice_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PmemBackend) GetKind() isPmemBackend_Kind {
@@ -2465,7 +2531,7 @@ type PmemFile struct {
 
 func (x *PmemFile) Reset() {
 	*x = PmemFile{}
-	mi := &file_vmservice_proto_msgTypes[21]
+	mi := &file_vmservice_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2477,7 +2543,7 @@ func (x *PmemFile) String() string {
 func (*PmemFile) ProtoMessage() {}
 
 func (x *PmemFile) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[21]
+	mi := &file_vmservice_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2490,7 +2556,7 @@ func (x *PmemFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PmemFile.ProtoReflect.Descriptor instead.
 func (*PmemFile) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{21}
+	return file_vmservice_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PmemFile) GetPath() string {
@@ -2511,7 +2577,7 @@ type VirtioConsole struct {
 
 func (x *VirtioConsole) Reset() {
 	*x = VirtioConsole{}
-	mi := &file_vmservice_proto_msgTypes[22]
+	mi := &file_vmservice_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2523,7 +2589,7 @@ func (x *VirtioConsole) String() string {
 func (*VirtioConsole) ProtoMessage() {}
 
 func (x *VirtioConsole) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[22]
+	mi := &file_vmservice_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2536,7 +2602,7 @@ func (x *VirtioConsole) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioConsole.ProtoReflect.Descriptor instead.
 func (*VirtioConsole) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{22}
+	return file_vmservice_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *VirtioConsole) GetBackend() *SerialBackend {
@@ -2560,7 +2626,7 @@ type SerialBackend struct {
 
 func (x *SerialBackend) Reset() {
 	*x = SerialBackend{}
-	mi := &file_vmservice_proto_msgTypes[23]
+	mi := &file_vmservice_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2572,7 +2638,7 @@ func (x *SerialBackend) String() string {
 func (*SerialBackend) ProtoMessage() {}
 
 func (x *SerialBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[23]
+	mi := &file_vmservice_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2585,7 +2651,7 @@ func (x *SerialBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SerialBackend.ProtoReflect.Descriptor instead.
 func (*SerialBackend) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{23}
+	return file_vmservice_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SerialBackend) GetKind() isSerialBackend_Kind {
@@ -2645,7 +2711,7 @@ type SerialRelay struct {
 
 func (x *SerialRelay) Reset() {
 	*x = SerialRelay{}
-	mi := &file_vmservice_proto_msgTypes[24]
+	mi := &file_vmservice_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2657,7 +2723,7 @@ func (x *SerialRelay) String() string {
 func (*SerialRelay) ProtoMessage() {}
 
 func (x *SerialRelay) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[24]
+	mi := &file_vmservice_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2670,7 +2736,7 @@ func (x *SerialRelay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SerialRelay.ProtoReflect.Descriptor instead.
 func (*SerialRelay) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{24}
+	return file_vmservice_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SerialRelay) GetSocketPath() string {
@@ -2701,7 +2767,7 @@ type SerialFile struct {
 
 func (x *SerialFile) Reset() {
 	*x = SerialFile{}
-	mi := &file_vmservice_proto_msgTypes[25]
+	mi := &file_vmservice_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2713,7 +2779,7 @@ func (x *SerialFile) String() string {
 func (*SerialFile) ProtoMessage() {}
 
 func (x *SerialFile) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[25]
+	mi := &file_vmservice_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2726,7 +2792,7 @@ func (x *SerialFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SerialFile.ProtoReflect.Descriptor instead.
 func (*SerialFile) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{25}
+	return file_vmservice_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SerialFile) GetPath() string {
@@ -2760,7 +2826,7 @@ type DiskBackend struct {
 
 func (x *DiskBackend) Reset() {
 	*x = DiskBackend{}
-	mi := &file_vmservice_proto_msgTypes[26]
+	mi := &file_vmservice_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2772,7 +2838,7 @@ func (x *DiskBackend) String() string {
 func (*DiskBackend) ProtoMessage() {}
 
 func (x *DiskBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[26]
+	mi := &file_vmservice_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2785,7 +2851,7 @@ func (x *DiskBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskBackend.ProtoReflect.Descriptor instead.
 func (*DiskBackend) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{26}
+	return file_vmservice_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DiskBackend) GetKind() isDiskBackend_Kind {
@@ -2857,7 +2923,7 @@ type MemoryDisk struct {
 
 func (x *MemoryDisk) Reset() {
 	*x = MemoryDisk{}
-	mi := &file_vmservice_proto_msgTypes[27]
+	mi := &file_vmservice_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2869,7 +2935,7 @@ func (x *MemoryDisk) String() string {
 func (*MemoryDisk) ProtoMessage() {}
 
 func (x *MemoryDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[27]
+	mi := &file_vmservice_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2882,7 +2948,7 @@ func (x *MemoryDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryDisk.ProtoReflect.Descriptor instead.
 func (*MemoryDisk) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{27}
+	return file_vmservice_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *MemoryDisk) GetSizeBytes() uint64 {
@@ -2902,7 +2968,7 @@ type MemoryDiffDisk struct {
 
 func (x *MemoryDiffDisk) Reset() {
 	*x = MemoryDiffDisk{}
-	mi := &file_vmservice_proto_msgTypes[28]
+	mi := &file_vmservice_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2914,7 +2980,7 @@ func (x *MemoryDiffDisk) String() string {
 func (*MemoryDiffDisk) ProtoMessage() {}
 
 func (x *MemoryDiffDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[28]
+	mi := &file_vmservice_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2927,7 +2993,7 @@ func (x *MemoryDiffDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryDiffDisk.ProtoReflect.Descriptor instead.
 func (*MemoryDiffDisk) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{28}
+	return file_vmservice_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *MemoryDiffDisk) GetLower() *DiskBackend {
@@ -2956,7 +3022,7 @@ type FileDisk struct {
 
 func (x *FileDisk) Reset() {
 	*x = FileDisk{}
-	mi := &file_vmservice_proto_msgTypes[29]
+	mi := &file_vmservice_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2968,7 +3034,7 @@ func (x *FileDisk) String() string {
 func (*FileDisk) ProtoMessage() {}
 
 func (x *FileDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[29]
+	mi := &file_vmservice_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2981,7 +3047,7 @@ func (x *FileDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileDisk.ProtoReflect.Descriptor instead.
 func (*FileDisk) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{29}
+	return file_vmservice_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *FileDisk) GetSource() isFileDisk_Source {
@@ -3056,7 +3122,7 @@ type VmgsConfig struct {
 
 func (x *VmgsConfig) Reset() {
 	*x = VmgsConfig{}
-	mi := &file_vmservice_proto_msgTypes[30]
+	mi := &file_vmservice_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3068,7 +3134,7 @@ func (x *VmgsConfig) String() string {
 func (*VmgsConfig) ProtoMessage() {}
 
 func (x *VmgsConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[30]
+	mi := &file_vmservice_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3081,7 +3147,7 @@ func (x *VmgsConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VmgsConfig.ProtoReflect.Descriptor instead.
 func (*VmgsConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{30}
+	return file_vmservice_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *VmgsConfig) GetBackend() *DiskBackend {
@@ -3113,7 +3179,7 @@ type VirtioBlk struct {
 
 func (x *VirtioBlk) Reset() {
 	*x = VirtioBlk{}
-	mi := &file_vmservice_proto_msgTypes[31]
+	mi := &file_vmservice_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3125,7 +3191,7 @@ func (x *VirtioBlk) String() string {
 func (*VirtioBlk) ProtoMessage() {}
 
 func (x *VirtioBlk) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[31]
+	mi := &file_vmservice_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3138,7 +3204,7 @@ func (x *VirtioBlk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioBlk.ProtoReflect.Descriptor instead.
 func (*VirtioBlk) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{31}
+	return file_vmservice_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *VirtioBlk) GetBackend() *DiskBackend {
@@ -3181,7 +3247,7 @@ type VirtioNet struct {
 
 func (x *VirtioNet) Reset() {
 	*x = VirtioNet{}
-	mi := &file_vmservice_proto_msgTypes[32]
+	mi := &file_vmservice_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3193,7 +3259,7 @@ func (x *VirtioNet) String() string {
 func (*VirtioNet) ProtoMessage() {}
 
 func (x *VirtioNet) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[32]
+	mi := &file_vmservice_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3206,7 +3272,7 @@ func (x *VirtioNet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioNet.ProtoReflect.Descriptor instead.
 func (*VirtioNet) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{32}
+	return file_vmservice_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *VirtioNet) GetMaxQueues() uint32 {
@@ -3253,7 +3319,7 @@ type NicBackend struct {
 
 func (x *NicBackend) Reset() {
 	*x = NicBackend{}
-	mi := &file_vmservice_proto_msgTypes[33]
+	mi := &file_vmservice_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3265,7 +3331,7 @@ func (x *NicBackend) String() string {
 func (*NicBackend) ProtoMessage() {}
 
 func (x *NicBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[33]
+	mi := &file_vmservice_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3278,7 +3344,7 @@ func (x *NicBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NicBackend.ProtoReflect.Descriptor instead.
 func (*NicBackend) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{33}
+	return file_vmservice_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *NicBackend) GetKind() isNicBackend_Kind {
@@ -3353,7 +3419,7 @@ type VhostUser struct {
 
 func (x *VhostUser) Reset() {
 	*x = VhostUser{}
-	mi := &file_vmservice_proto_msgTypes[34]
+	mi := &file_vmservice_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3365,7 +3431,7 @@ func (x *VhostUser) String() string {
 func (*VhostUser) ProtoMessage() {}
 
 func (x *VhostUser) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[34]
+	mi := &file_vmservice_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3378,7 +3444,7 @@ func (x *VhostUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VhostUser.ProtoReflect.Descriptor instead.
 func (*VhostUser) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{34}
+	return file_vmservice_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *VhostUser) GetSocketPath() string {
@@ -3410,7 +3476,7 @@ type VhostUserDevice struct {
 
 func (x *VhostUserDevice) Reset() {
 	*x = VhostUserDevice{}
-	mi := &file_vmservice_proto_msgTypes[35]
+	mi := &file_vmservice_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3422,7 +3488,7 @@ func (x *VhostUserDevice) String() string {
 func (*VhostUserDevice) ProtoMessage() {}
 
 func (x *VhostUserDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[35]
+	mi := &file_vmservice_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3435,7 +3501,7 @@ func (x *VhostUserDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VhostUserDevice.ProtoReflect.Descriptor instead.
 func (*VhostUserDevice) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{35}
+	return file_vmservice_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *VhostUserDevice) GetKind() isVhostUserDevice_Kind {
@@ -3511,7 +3577,7 @@ type VhostUserBlk struct {
 
 func (x *VhostUserBlk) Reset() {
 	*x = VhostUserBlk{}
-	mi := &file_vmservice_proto_msgTypes[36]
+	mi := &file_vmservice_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3523,7 +3589,7 @@ func (x *VhostUserBlk) String() string {
 func (*VhostUserBlk) ProtoMessage() {}
 
 func (x *VhostUserBlk) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[36]
+	mi := &file_vmservice_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3536,7 +3602,7 @@ func (x *VhostUserBlk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VhostUserBlk.ProtoReflect.Descriptor instead.
 func (*VhostUserBlk) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{36}
+	return file_vmservice_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *VhostUserBlk) GetNumQueues() uint32 {
@@ -3568,7 +3634,7 @@ type VhostUserFs struct {
 
 func (x *VhostUserFs) Reset() {
 	*x = VhostUserFs{}
-	mi := &file_vmservice_proto_msgTypes[37]
+	mi := &file_vmservice_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3580,7 +3646,7 @@ func (x *VhostUserFs) String() string {
 func (*VhostUserFs) ProtoMessage() {}
 
 func (x *VhostUserFs) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[37]
+	mi := &file_vmservice_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3593,7 +3659,7 @@ func (x *VhostUserFs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VhostUserFs.ProtoReflect.Descriptor instead.
 func (*VhostUserFs) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{37}
+	return file_vmservice_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *VhostUserFs) GetTag() string {
@@ -3630,7 +3696,7 @@ type VhostUserGeneric struct {
 
 func (x *VhostUserGeneric) Reset() {
 	*x = VhostUserGeneric{}
-	mi := &file_vmservice_proto_msgTypes[38]
+	mi := &file_vmservice_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3642,7 +3708,7 @@ func (x *VhostUserGeneric) String() string {
 func (*VhostUserGeneric) ProtoMessage() {}
 
 func (x *VhostUserGeneric) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[38]
+	mi := &file_vmservice_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3655,7 +3721,7 @@ func (x *VhostUserGeneric) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VhostUserGeneric.ProtoReflect.Descriptor instead.
 func (*VhostUserGeneric) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{38}
+	return file_vmservice_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *VhostUserGeneric) GetDeviceId() uint32 {
@@ -3681,7 +3747,7 @@ type VirtioRng struct {
 
 func (x *VirtioRng) Reset() {
 	*x = VirtioRng{}
-	mi := &file_vmservice_proto_msgTypes[39]
+	mi := &file_vmservice_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3693,7 +3759,7 @@ func (x *VirtioRng) String() string {
 func (*VirtioRng) ProtoMessage() {}
 
 func (x *VirtioRng) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[39]
+	mi := &file_vmservice_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3706,7 +3772,7 @@ func (x *VirtioRng) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioRng.ProtoReflect.Descriptor instead.
 func (*VirtioRng) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{39}
+	return file_vmservice_proto_rawDescGZIP(), []int{40}
 }
 
 // virtio-rtc carries no device-specific configuration.
@@ -3718,7 +3784,7 @@ type VirtioRtc struct {
 
 func (x *VirtioRtc) Reset() {
 	*x = VirtioRtc{}
-	mi := &file_vmservice_proto_msgTypes[40]
+	mi := &file_vmservice_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3730,7 +3796,7 @@ func (x *VirtioRtc) String() string {
 func (*VirtioRtc) ProtoMessage() {}
 
 func (x *VirtioRtc) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[40]
+	mi := &file_vmservice_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3743,7 +3809,7 @@ func (x *VirtioRtc) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioRtc.ProtoReflect.Descriptor instead.
 func (*VirtioRtc) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{40}
+	return file_vmservice_proto_rawDescGZIP(), []int{41}
 }
 
 // virtio-vsock socket device configuration.
@@ -3759,7 +3825,7 @@ type VirtioVsock struct {
 
 func (x *VirtioVsock) Reset() {
 	*x = VirtioVsock{}
-	mi := &file_vmservice_proto_msgTypes[41]
+	mi := &file_vmservice_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3771,7 +3837,7 @@ func (x *VirtioVsock) String() string {
 func (*VirtioVsock) ProtoMessage() {}
 
 func (x *VirtioVsock) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[41]
+	mi := &file_vmservice_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3784,7 +3850,7 @@ func (x *VirtioVsock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioVsock.ProtoReflect.Descriptor instead.
 func (*VirtioVsock) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{41}
+	return file_vmservice_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *VirtioVsock) GetSocketPath() string {
@@ -3815,7 +3881,7 @@ type NvmeConfig struct {
 
 func (x *NvmeConfig) Reset() {
 	*x = NvmeConfig{}
-	mi := &file_vmservice_proto_msgTypes[42]
+	mi := &file_vmservice_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3827,7 +3893,7 @@ func (x *NvmeConfig) String() string {
 func (*NvmeConfig) ProtoMessage() {}
 
 func (x *NvmeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[42]
+	mi := &file_vmservice_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3840,7 +3906,7 @@ func (x *NvmeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NvmeConfig.ProtoReflect.Descriptor instead.
 func (*NvmeConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{42}
+	return file_vmservice_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *NvmeConfig) GetControllerId() string {
@@ -3872,7 +3938,7 @@ type NvmeNamespace struct {
 
 func (x *NvmeNamespace) Reset() {
 	*x = NvmeNamespace{}
-	mi := &file_vmservice_proto_msgTypes[43]
+	mi := &file_vmservice_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3884,7 +3950,7 @@ func (x *NvmeNamespace) String() string {
 func (*NvmeNamespace) ProtoMessage() {}
 
 func (x *NvmeNamespace) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[43]
+	mi := &file_vmservice_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3897,7 +3963,7 @@ func (x *NvmeNamespace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NvmeNamespace.ProtoReflect.Descriptor instead.
 func (*NvmeNamespace) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{43}
+	return file_vmservice_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *NvmeNamespace) GetNsid() uint32 {
@@ -3942,7 +4008,7 @@ type VfioDevice struct {
 
 func (x *VfioDevice) Reset() {
 	*x = VfioDevice{}
-	mi := &file_vmservice_proto_msgTypes[44]
+	mi := &file_vmservice_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3954,7 +4020,7 @@ func (x *VfioDevice) String() string {
 func (*VfioDevice) ProtoMessage() {}
 
 func (x *VfioDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[44]
+	mi := &file_vmservice_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3967,7 +4033,7 @@ func (x *VfioDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VfioDevice.ProtoReflect.Descriptor instead.
 func (*VfioDevice) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{44}
+	return file_vmservice_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *VfioDevice) GetHostPciAddress() string {
@@ -4005,7 +4071,7 @@ type IommufdConfig struct {
 
 func (x *IommufdConfig) Reset() {
 	*x = IommufdConfig{}
-	mi := &file_vmservice_proto_msgTypes[45]
+	mi := &file_vmservice_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4017,7 +4083,7 @@ func (x *IommufdConfig) String() string {
 func (*IommufdConfig) ProtoMessage() {}
 
 func (x *IommufdConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[45]
+	mi := &file_vmservice_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4030,7 +4096,7 @@ func (x *IommufdConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IommufdConfig.ProtoReflect.Descriptor instead.
 func (*IommufdConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{45}
+	return file_vmservice_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *IommufdConfig) GetId() string {
@@ -4056,7 +4122,7 @@ type VfioBarAddress struct {
 
 func (x *VfioBarAddress) Reset() {
 	*x = VfioBarAddress{}
-	mi := &file_vmservice_proto_msgTypes[46]
+	mi := &file_vmservice_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4068,7 +4134,7 @@ func (x *VfioBarAddress) String() string {
 func (*VfioBarAddress) ProtoMessage() {}
 
 func (x *VfioBarAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[46]
+	mi := &file_vmservice_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4081,7 +4147,7 @@ func (x *VfioBarAddress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VfioBarAddress.ProtoReflect.Descriptor instead.
 func (*VfioBarAddress) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{46}
+	return file_vmservice_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *VfioBarAddress) GetBarIndex() uint32 {
@@ -4150,7 +4216,7 @@ type NumaConfig struct {
 
 func (x *NumaConfig) Reset() {
 	*x = NumaConfig{}
-	mi := &file_vmservice_proto_msgTypes[47]
+	mi := &file_vmservice_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4162,7 +4228,7 @@ func (x *NumaConfig) String() string {
 func (*NumaConfig) ProtoMessage() {}
 
 func (x *NumaConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[47]
+	mi := &file_vmservice_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4175,7 +4241,7 @@ func (x *NumaConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NumaConfig.ProtoReflect.Descriptor instead.
 func (*NumaConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{47}
+	return file_vmservice_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *NumaConfig) GetNodes() []*NumaNode {
@@ -4210,7 +4276,7 @@ type NumaNode struct {
 
 func (x *NumaNode) Reset() {
 	*x = NumaNode{}
-	mi := &file_vmservice_proto_msgTypes[48]
+	mi := &file_vmservice_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4222,7 +4288,7 @@ func (x *NumaNode) String() string {
 func (*NumaNode) ProtoMessage() {}
 
 func (x *NumaNode) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[48]
+	mi := &file_vmservice_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4235,7 +4301,7 @@ func (x *NumaNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NumaNode.ProtoReflect.Descriptor instead.
 func (*NumaNode) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{48}
+	return file_vmservice_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *NumaNode) GetMemory() *NodeMemoryConfig {
@@ -4264,7 +4330,7 @@ type VpAssignment struct {
 
 func (x *VpAssignment) Reset() {
 	*x = VpAssignment{}
-	mi := &file_vmservice_proto_msgTypes[49]
+	mi := &file_vmservice_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4276,7 +4342,7 @@ func (x *VpAssignment) String() string {
 func (*VpAssignment) ProtoMessage() {}
 
 func (x *VpAssignment) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[49]
+	mi := &file_vmservice_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4289,7 +4355,7 @@ func (x *VpAssignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VpAssignment.ProtoReflect.Descriptor instead.
 func (*VpAssignment) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{49}
+	return file_vmservice_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *VpAssignment) GetVpIndex() []uint32 {
@@ -4328,7 +4394,7 @@ type NodeMemoryConfig struct {
 
 func (x *NodeMemoryConfig) Reset() {
 	*x = NodeMemoryConfig{}
-	mi := &file_vmservice_proto_msgTypes[50]
+	mi := &file_vmservice_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4340,7 +4406,7 @@ func (x *NodeMemoryConfig) String() string {
 func (*NodeMemoryConfig) ProtoMessage() {}
 
 func (x *NodeMemoryConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[50]
+	mi := &file_vmservice_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4353,7 +4419,7 @@ func (x *NodeMemoryConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeMemoryConfig.ProtoReflect.Descriptor instead.
 func (*NodeMemoryConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{50}
+	return file_vmservice_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *NodeMemoryConfig) GetMemoryMb() uint64 {
@@ -4436,7 +4502,7 @@ type NumaDistance struct {
 
 func (x *NumaDistance) Reset() {
 	*x = NumaDistance{}
-	mi := &file_vmservice_proto_msgTypes[51]
+	mi := &file_vmservice_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4448,7 +4514,7 @@ func (x *NumaDistance) String() string {
 func (*NumaDistance) ProtoMessage() {}
 
 func (x *NumaDistance) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[51]
+	mi := &file_vmservice_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4461,7 +4527,7 @@ func (x *NumaDistance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NumaDistance.ProtoReflect.Descriptor instead.
 func (*NumaDistance) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{51}
+	return file_vmservice_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *NumaDistance) GetSrc() uint32 {
@@ -4504,7 +4570,7 @@ type PcieTopologyConfig struct {
 
 func (x *PcieTopologyConfig) Reset() {
 	*x = PcieTopologyConfig{}
-	mi := &file_vmservice_proto_msgTypes[52]
+	mi := &file_vmservice_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4516,7 +4582,7 @@ func (x *PcieTopologyConfig) String() string {
 func (*PcieTopologyConfig) ProtoMessage() {}
 
 func (x *PcieTopologyConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[52]
+	mi := &file_vmservice_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4529,7 +4595,7 @@ func (x *PcieTopologyConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PcieTopologyConfig.ProtoReflect.Descriptor instead.
 func (*PcieTopologyConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{52}
+	return file_vmservice_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *PcieTopologyConfig) GetRootComplexes() []*PcieRootComplex {
@@ -4559,7 +4625,7 @@ type PcieGenericInitiator struct {
 
 func (x *PcieGenericInitiator) Reset() {
 	*x = PcieGenericInitiator{}
-	mi := &file_vmservice_proto_msgTypes[53]
+	mi := &file_vmservice_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4571,7 +4637,7 @@ func (x *PcieGenericInitiator) String() string {
 func (*PcieGenericInitiator) ProtoMessage() {}
 
 func (x *PcieGenericInitiator) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[53]
+	mi := &file_vmservice_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4584,7 +4650,7 @@ func (x *PcieGenericInitiator) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PcieGenericInitiator.ProtoReflect.Descriptor instead.
 func (*PcieGenericInitiator) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{53}
+	return file_vmservice_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *PcieGenericInitiator) GetPortName() string {
@@ -4634,7 +4700,7 @@ type PcieRootComplex struct {
 
 func (x *PcieRootComplex) Reset() {
 	*x = PcieRootComplex{}
-	mi := &file_vmservice_proto_msgTypes[54]
+	mi := &file_vmservice_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4646,7 +4712,7 @@ func (x *PcieRootComplex) String() string {
 func (*PcieRootComplex) ProtoMessage() {}
 
 func (x *PcieRootComplex) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[54]
+	mi := &file_vmservice_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4659,7 +4725,7 @@ func (x *PcieRootComplex) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PcieRootComplex.ProtoReflect.Descriptor instead.
 func (*PcieRootComplex) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{54}
+	return file_vmservice_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *PcieRootComplex) GetName() string {
@@ -4759,7 +4825,7 @@ type PcieIommuConfig struct {
 
 func (x *PcieIommuConfig) Reset() {
 	*x = PcieIommuConfig{}
-	mi := &file_vmservice_proto_msgTypes[55]
+	mi := &file_vmservice_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4771,7 +4837,7 @@ func (x *PcieIommuConfig) String() string {
 func (*PcieIommuConfig) ProtoMessage() {}
 
 func (x *PcieIommuConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[55]
+	mi := &file_vmservice_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4784,7 +4850,7 @@ func (x *PcieIommuConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PcieIommuConfig.ProtoReflect.Descriptor instead.
 func (*PcieIommuConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{55}
+	return file_vmservice_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *PcieIommuConfig) GetKind() isPcieIommuConfig_Kind {
@@ -4840,7 +4906,7 @@ type SmmuConfig struct {
 
 func (x *SmmuConfig) Reset() {
 	*x = SmmuConfig{}
-	mi := &file_vmservice_proto_msgTypes[56]
+	mi := &file_vmservice_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4852,7 +4918,7 @@ func (x *SmmuConfig) String() string {
 func (*SmmuConfig) ProtoMessage() {}
 
 func (x *SmmuConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[56]
+	mi := &file_vmservice_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4865,7 +4931,7 @@ func (x *SmmuConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SmmuConfig.ProtoReflect.Descriptor instead.
 func (*SmmuConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{56}
+	return file_vmservice_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *SmmuConfig) GetAccel() bool {
@@ -4914,7 +4980,7 @@ type PciePort struct {
 
 func (x *PciePort) Reset() {
 	*x = PciePort{}
-	mi := &file_vmservice_proto_msgTypes[57]
+	mi := &file_vmservice_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4926,7 +4992,7 @@ func (x *PciePort) String() string {
 func (*PciePort) ProtoMessage() {}
 
 func (x *PciePort) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[57]
+	mi := &file_vmservice_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4939,7 +5005,7 @@ func (x *PciePort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PciePort.ProtoReflect.Descriptor instead.
 func (*PciePort) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{57}
+	return file_vmservice_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *PciePort) GetName() string {
@@ -4998,7 +5064,7 @@ type PcieSwitch struct {
 
 func (x *PcieSwitch) Reset() {
 	*x = PcieSwitch{}
-	mi := &file_vmservice_proto_msgTypes[58]
+	mi := &file_vmservice_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5010,7 +5076,7 @@ func (x *PcieSwitch) String() string {
 func (*PcieSwitch) ProtoMessage() {}
 
 func (x *PcieSwitch) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[58]
+	mi := &file_vmservice_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5023,7 +5089,7 @@ func (x *PcieSwitch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PcieSwitch.ProtoReflect.Descriptor instead.
 func (*PcieSwitch) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{58}
+	return file_vmservice_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *PcieSwitch) GetName() string {
@@ -5054,7 +5120,7 @@ type PcieAttachment struct {
 
 func (x *PcieAttachment) Reset() {
 	*x = PcieAttachment{}
-	mi := &file_vmservice_proto_msgTypes[59]
+	mi := &file_vmservice_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5066,7 +5132,7 @@ func (x *PcieAttachment) String() string {
 func (*PcieAttachment) ProtoMessage() {}
 
 func (x *PcieAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[59]
+	mi := &file_vmservice_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5079,7 +5145,7 @@ func (x *PcieAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PcieAttachment.ProtoReflect.Descriptor instead.
 func (*PcieAttachment) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{59}
+	return file_vmservice_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *PcieAttachment) GetKind() isPcieAttachment_Kind {
@@ -5178,7 +5244,7 @@ type VMConfig struct {
 
 func (x *VMConfig) Reset() {
 	*x = VMConfig{}
-	mi := &file_vmservice_proto_msgTypes[60]
+	mi := &file_vmservice_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5190,7 +5256,7 @@ func (x *VMConfig) String() string {
 func (*VMConfig) ProtoMessage() {}
 
 func (x *VMConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[60]
+	mi := &file_vmservice_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5203,7 +5269,7 @@ func (x *VMConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VMConfig.ProtoReflect.Descriptor instead.
 func (*VMConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{60}
+	return file_vmservice_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *VMConfig) GetMemoryConfig() *MemoryConfig {
@@ -5398,7 +5464,7 @@ type WindowsOptions struct {
 
 func (x *WindowsOptions) Reset() {
 	*x = WindowsOptions{}
-	mi := &file_vmservice_proto_msgTypes[61]
+	mi := &file_vmservice_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5410,7 +5476,7 @@ func (x *WindowsOptions) String() string {
 func (*WindowsOptions) ProtoMessage() {}
 
 func (x *WindowsOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[61]
+	mi := &file_vmservice_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5423,7 +5489,7 @@ func (x *WindowsOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WindowsOptions.ProtoReflect.Descriptor instead.
 func (*WindowsOptions) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{61}
+	return file_vmservice_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *WindowsOptions) GetCpuGroupId() uint64 {
@@ -5442,7 +5508,7 @@ type SerialConfig struct {
 
 func (x *SerialConfig) Reset() {
 	*x = SerialConfig{}
-	mi := &file_vmservice_proto_msgTypes[62]
+	mi := &file_vmservice_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5454,7 +5520,7 @@ func (x *SerialConfig) String() string {
 func (*SerialConfig) ProtoMessage() {}
 
 func (x *SerialConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[62]
+	mi := &file_vmservice_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5467,7 +5533,7 @@ func (x *SerialConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SerialConfig.ProtoReflect.Descriptor instead.
 func (*SerialConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{62}
+	return file_vmservice_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *SerialConfig) GetPorts() []*SerialConfig_Config {
@@ -5486,7 +5552,7 @@ type HVSocketConfig struct {
 
 func (x *HVSocketConfig) Reset() {
 	*x = HVSocketConfig{}
-	mi := &file_vmservice_proto_msgTypes[63]
+	mi := &file_vmservice_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5498,7 +5564,7 @@ func (x *HVSocketConfig) String() string {
 func (*HVSocketConfig) ProtoMessage() {}
 
 func (x *HVSocketConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[63]
+	mi := &file_vmservice_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5511,7 +5577,7 @@ func (x *HVSocketConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HVSocketConfig.ProtoReflect.Descriptor instead.
 func (*HVSocketConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{63}
+	return file_vmservice_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *HVSocketConfig) GetPath() string {
@@ -5536,7 +5602,7 @@ type SMBIOSConfig struct {
 
 func (x *SMBIOSConfig) Reset() {
 	*x = SMBIOSConfig{}
-	mi := &file_vmservice_proto_msgTypes[64]
+	mi := &file_vmservice_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5548,7 +5614,7 @@ func (x *SMBIOSConfig) String() string {
 func (*SMBIOSConfig) ProtoMessage() {}
 
 func (x *SMBIOSConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[64]
+	mi := &file_vmservice_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5561,7 +5627,7 @@ func (x *SMBIOSConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SMBIOSConfig.ProtoReflect.Descriptor instead.
 func (*SMBIOSConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{64}
+	return file_vmservice_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *SMBIOSConfig) GetBios() *SMBIOSConfig_BIOS {
@@ -5591,7 +5657,7 @@ type CreateVMRequest struct {
 
 func (x *CreateVMRequest) Reset() {
 	*x = CreateVMRequest{}
-	mi := &file_vmservice_proto_msgTypes[65]
+	mi := &file_vmservice_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5603,7 +5669,7 @@ func (x *CreateVMRequest) String() string {
 func (*CreateVMRequest) ProtoMessage() {}
 
 func (x *CreateVMRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[65]
+	mi := &file_vmservice_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5616,7 +5682,7 @@ func (x *CreateVMRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateVMRequest.ProtoReflect.Descriptor instead.
 func (*CreateVMRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{65}
+	return file_vmservice_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *CreateVMRequest) GetConfig() *VMConfig {
@@ -5642,7 +5708,7 @@ type SaveVMRequest struct {
 
 func (x *SaveVMRequest) Reset() {
 	*x = SaveVMRequest{}
-	mi := &file_vmservice_proto_msgTypes[66]
+	mi := &file_vmservice_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5654,7 +5720,7 @@ func (x *SaveVMRequest) String() string {
 func (*SaveVMRequest) ProtoMessage() {}
 
 func (x *SaveVMRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[66]
+	mi := &file_vmservice_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5667,7 +5733,7 @@ func (x *SaveVMRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveVMRequest.ProtoReflect.Descriptor instead.
 func (*SaveVMRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{66}
+	return file_vmservice_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *SaveVMRequest) GetDestinationDir() string {
@@ -5687,7 +5753,7 @@ type SaveVMResponse struct {
 
 func (x *SaveVMResponse) Reset() {
 	*x = SaveVMResponse{}
-	mi := &file_vmservice_proto_msgTypes[67]
+	mi := &file_vmservice_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5699,7 +5765,7 @@ func (x *SaveVMResponse) String() string {
 func (*SaveVMResponse) ProtoMessage() {}
 
 func (x *SaveVMResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[67]
+	mi := &file_vmservice_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5712,7 +5778,7 @@ func (x *SaveVMResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveVMResponse.ProtoReflect.Descriptor instead.
 func (*SaveVMResponse) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{67}
+	return file_vmservice_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *SaveVMResponse) GetSnapshotId() string {
@@ -5741,7 +5807,7 @@ type RestoreVMRequest struct {
 
 func (x *RestoreVMRequest) Reset() {
 	*x = RestoreVMRequest{}
-	mi := &file_vmservice_proto_msgTypes[68]
+	mi := &file_vmservice_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5753,7 +5819,7 @@ func (x *RestoreVMRequest) String() string {
 func (*RestoreVMRequest) ProtoMessage() {}
 
 func (x *RestoreVMRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[68]
+	mi := &file_vmservice_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5766,7 +5832,7 @@ func (x *RestoreVMRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreVMRequest.ProtoReflect.Descriptor instead.
 func (*RestoreVMRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{68}
+	return file_vmservice_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *RestoreVMRequest) GetSourceDir() string {
@@ -5814,7 +5880,7 @@ type RestoreVMResponse struct {
 
 func (x *RestoreVMResponse) Reset() {
 	*x = RestoreVMResponse{}
-	mi := &file_vmservice_proto_msgTypes[69]
+	mi := &file_vmservice_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5826,7 +5892,7 @@ func (x *RestoreVMResponse) String() string {
 func (*RestoreVMResponse) ProtoMessage() {}
 
 func (x *RestoreVMResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[69]
+	mi := &file_vmservice_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5839,7 +5905,7 @@ func (x *RestoreVMResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreVMResponse.ProtoReflect.Descriptor instead.
 func (*RestoreVMResponse) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{69}
+	return file_vmservice_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *RestoreVMResponse) GetSnapshotId() string {
@@ -5861,7 +5927,7 @@ type MemoryStats struct {
 
 func (x *MemoryStats) Reset() {
 	*x = MemoryStats{}
-	mi := &file_vmservice_proto_msgTypes[70]
+	mi := &file_vmservice_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5873,7 +5939,7 @@ func (x *MemoryStats) String() string {
 func (*MemoryStats) ProtoMessage() {}
 
 func (x *MemoryStats) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[70]
+	mi := &file_vmservice_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5886,7 +5952,7 @@ func (x *MemoryStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryStats.ProtoReflect.Descriptor instead.
 func (*MemoryStats) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{70}
+	return file_vmservice_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *MemoryStats) GetWorkingSetBytes() uint64 {
@@ -5930,7 +5996,7 @@ type NodeMemoryState struct {
 
 func (x *NodeMemoryState) Reset() {
 	*x = NodeMemoryState{}
-	mi := &file_vmservice_proto_msgTypes[71]
+	mi := &file_vmservice_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5942,7 +6008,7 @@ func (x *NodeMemoryState) String() string {
 func (*NodeMemoryState) ProtoMessage() {}
 
 func (x *NodeMemoryState) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[71]
+	mi := &file_vmservice_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5955,7 +6021,7 @@ func (x *NodeMemoryState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeMemoryState.ProtoReflect.Descriptor instead.
 func (*NodeMemoryState) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{71}
+	return file_vmservice_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *NodeMemoryState) GetNode() uint32 {
@@ -6002,7 +6068,7 @@ type ProcessorStats struct {
 
 func (x *ProcessorStats) Reset() {
 	*x = ProcessorStats{}
-	mi := &file_vmservice_proto_msgTypes[72]
+	mi := &file_vmservice_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6014,7 +6080,7 @@ func (x *ProcessorStats) String() string {
 func (*ProcessorStats) ProtoMessage() {}
 
 func (x *ProcessorStats) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[72]
+	mi := &file_vmservice_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6027,7 +6093,7 @@ func (x *ProcessorStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessorStats.ProtoReflect.Descriptor instead.
 func (*ProcessorStats) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{72}
+	return file_vmservice_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ProcessorStats) GetTotalRuntimeNs() uint64 {
@@ -6046,7 +6112,7 @@ type PropertiesVMRequest struct {
 
 func (x *PropertiesVMRequest) Reset() {
 	*x = PropertiesVMRequest{}
-	mi := &file_vmservice_proto_msgTypes[73]
+	mi := &file_vmservice_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6058,7 +6124,7 @@ func (x *PropertiesVMRequest) String() string {
 func (*PropertiesVMRequest) ProtoMessage() {}
 
 func (x *PropertiesVMRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[73]
+	mi := &file_vmservice_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6071,7 +6137,7 @@ func (x *PropertiesVMRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PropertiesVMRequest.ProtoReflect.Descriptor instead.
 func (*PropertiesVMRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{73}
+	return file_vmservice_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *PropertiesVMRequest) GetTypes() []PropertiesVMRequest_PropertiesType {
@@ -6097,7 +6163,7 @@ type PropertiesVMResponse struct {
 
 func (x *PropertiesVMResponse) Reset() {
 	*x = PropertiesVMResponse{}
-	mi := &file_vmservice_proto_msgTypes[74]
+	mi := &file_vmservice_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6109,7 +6175,7 @@ func (x *PropertiesVMResponse) String() string {
 func (*PropertiesVMResponse) ProtoMessage() {}
 
 func (x *PropertiesVMResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[74]
+	mi := &file_vmservice_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6122,7 +6188,7 @@ func (x *PropertiesVMResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PropertiesVMResponse.ProtoReflect.Descriptor instead.
 func (*PropertiesVMResponse) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{74}
+	return file_vmservice_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *PropertiesVMResponse) GetMemoryStats() *MemoryStats {
@@ -6170,7 +6236,7 @@ type CapabilitiesVMResponse struct {
 
 func (x *CapabilitiesVMResponse) Reset() {
 	*x = CapabilitiesVMResponse{}
-	mi := &file_vmservice_proto_msgTypes[75]
+	mi := &file_vmservice_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6182,7 +6248,7 @@ func (x *CapabilitiesVMResponse) String() string {
 func (*CapabilitiesVMResponse) ProtoMessage() {}
 
 func (x *CapabilitiesVMResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[75]
+	mi := &file_vmservice_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6195,7 +6261,7 @@ func (x *CapabilitiesVMResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilitiesVMResponse.ProtoReflect.Descriptor instead.
 func (*CapabilitiesVMResponse) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{75}
+	return file_vmservice_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *CapabilitiesVMResponse) GetSupportedResources() []*CapabilitiesVMResponse_SupportedResource {
@@ -6225,7 +6291,7 @@ type SCSIDisk struct {
 
 func (x *SCSIDisk) Reset() {
 	*x = SCSIDisk{}
-	mi := &file_vmservice_proto_msgTypes[76]
+	mi := &file_vmservice_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6237,7 +6303,7 @@ func (x *SCSIDisk) String() string {
 func (*SCSIDisk) ProtoMessage() {}
 
 func (x *SCSIDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[76]
+	mi := &file_vmservice_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6250,7 +6316,7 @@ func (x *SCSIDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SCSIDisk.ProtoReflect.Descriptor instead.
 func (*SCSIDisk) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{76}
+	return file_vmservice_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *SCSIDisk) GetController() uint32 {
@@ -6299,7 +6365,7 @@ type VPMEMDisk struct {
 
 func (x *VPMEMDisk) Reset() {
 	*x = VPMEMDisk{}
-	mi := &file_vmservice_proto_msgTypes[77]
+	mi := &file_vmservice_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6311,7 +6377,7 @@ func (x *VPMEMDisk) String() string {
 func (*VPMEMDisk) ProtoMessage() {}
 
 func (x *VPMEMDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[77]
+	mi := &file_vmservice_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6324,7 +6390,7 @@ func (x *VPMEMDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VPMEMDisk.ProtoReflect.Descriptor instead.
 func (*VPMEMDisk) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{77}
+	return file_vmservice_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *VPMEMDisk) GetHostPath() string {
@@ -6372,7 +6438,7 @@ type NICConfig struct {
 
 func (x *NICConfig) Reset() {
 	*x = NICConfig{}
-	mi := &file_vmservice_proto_msgTypes[78]
+	mi := &file_vmservice_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6384,7 +6450,7 @@ func (x *NICConfig) String() string {
 func (*NICConfig) ProtoMessage() {}
 
 func (x *NICConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[78]
+	mi := &file_vmservice_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6397,7 +6463,7 @@ func (x *NICConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NICConfig.ProtoReflect.Descriptor instead.
 func (*NICConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{78}
+	return file_vmservice_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *NICConfig) GetNicId() string {
@@ -6516,7 +6582,7 @@ type DioBackend struct {
 
 func (x *DioBackend) Reset() {
 	*x = DioBackend{}
-	mi := &file_vmservice_proto_msgTypes[79]
+	mi := &file_vmservice_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6528,7 +6594,7 @@ func (x *DioBackend) String() string {
 func (*DioBackend) ProtoMessage() {}
 
 func (x *DioBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[79]
+	mi := &file_vmservice_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6541,7 +6607,7 @@ func (x *DioBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DioBackend.ProtoReflect.Descriptor instead.
 func (*DioBackend) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{79}
+	return file_vmservice_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *DioBackend) GetSwitchId() string {
@@ -6571,7 +6637,7 @@ type TapBackend struct {
 
 func (x *TapBackend) Reset() {
 	*x = TapBackend{}
-	mi := &file_vmservice_proto_msgTypes[80]
+	mi := &file_vmservice_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6583,7 +6649,7 @@ func (x *TapBackend) String() string {
 func (*TapBackend) ProtoMessage() {}
 
 func (x *TapBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[80]
+	mi := &file_vmservice_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6596,7 +6662,7 @@ func (x *TapBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TapBackend.ProtoReflect.Descriptor instead.
 func (*TapBackend) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{80}
+	return file_vmservice_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *TapBackend) GetSource() isTapBackend_Source {
@@ -6658,7 +6724,7 @@ type PortConfig struct {
 
 func (x *PortConfig) Reset() {
 	*x = PortConfig{}
-	mi := &file_vmservice_proto_msgTypes[81]
+	mi := &file_vmservice_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6670,7 +6736,7 @@ func (x *PortConfig) String() string {
 func (*PortConfig) ProtoMessage() {}
 
 func (x *PortConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[81]
+	mi := &file_vmservice_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6683,7 +6749,7 @@ func (x *PortConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortConfig.ProtoReflect.Descriptor instead.
 func (*PortConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{81}
+	return file_vmservice_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *PortConfig) GetHostPort() uint32 {
@@ -6754,7 +6820,7 @@ type ConsommeBackend struct {
 
 func (x *ConsommeBackend) Reset() {
 	*x = ConsommeBackend{}
-	mi := &file_vmservice_proto_msgTypes[82]
+	mi := &file_vmservice_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6766,7 +6832,7 @@ func (x *ConsommeBackend) String() string {
 func (*ConsommeBackend) ProtoMessage() {}
 
 func (x *ConsommeBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[82]
+	mi := &file_vmservice_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6779,7 +6845,7 @@ func (x *ConsommeBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsommeBackend.ProtoReflect.Descriptor instead.
 func (*ConsommeBackend) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{82}
+	return file_vmservice_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ConsommeBackend) GetCidr() string {
@@ -6892,7 +6958,7 @@ type CreateVirtualAddressRequest struct {
 
 func (x *CreateVirtualAddressRequest) Reset() {
 	*x = CreateVirtualAddressRequest{}
-	mi := &file_vmservice_proto_msgTypes[83]
+	mi := &file_vmservice_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6904,7 +6970,7 @@ func (x *CreateVirtualAddressRequest) String() string {
 func (*CreateVirtualAddressRequest) ProtoMessage() {}
 
 func (x *CreateVirtualAddressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[83]
+	mi := &file_vmservice_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6917,7 +6983,7 @@ func (x *CreateVirtualAddressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateVirtualAddressRequest.ProtoReflect.Descriptor instead.
 func (*CreateVirtualAddressRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{83}
+	return file_vmservice_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *CreateVirtualAddressRequest) GetDestination() string {
@@ -6937,7 +7003,7 @@ type CreateVirtualAddressResponse struct {
 
 func (x *CreateVirtualAddressResponse) Reset() {
 	*x = CreateVirtualAddressResponse{}
-	mi := &file_vmservice_proto_msgTypes[84]
+	mi := &file_vmservice_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6949,7 +7015,7 @@ func (x *CreateVirtualAddressResponse) String() string {
 func (*CreateVirtualAddressResponse) ProtoMessage() {}
 
 func (x *CreateVirtualAddressResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[84]
+	mi := &file_vmservice_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6962,7 +7028,7 @@ func (x *CreateVirtualAddressResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateVirtualAddressResponse.ProtoReflect.Descriptor instead.
 func (*CreateVirtualAddressResponse) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{84}
+	return file_vmservice_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *CreateVirtualAddressResponse) GetVirtualAddress() string {
@@ -6985,7 +7051,7 @@ type AddDnsRecordRequest struct {
 
 func (x *AddDnsRecordRequest) Reset() {
 	*x = AddDnsRecordRequest{}
-	mi := &file_vmservice_proto_msgTypes[85]
+	mi := &file_vmservice_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6997,7 +7063,7 @@ func (x *AddDnsRecordRequest) String() string {
 func (*AddDnsRecordRequest) ProtoMessage() {}
 
 func (x *AddDnsRecordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[85]
+	mi := &file_vmservice_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7010,7 +7076,7 @@ func (x *AddDnsRecordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddDnsRecordRequest.ProtoReflect.Descriptor instead.
 func (*AddDnsRecordRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{85}
+	return file_vmservice_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *AddDnsRecordRequest) GetName() string {
@@ -7037,7 +7103,7 @@ type WindowsPCIDevice struct {
 
 func (x *WindowsPCIDevice) Reset() {
 	*x = WindowsPCIDevice{}
-	mi := &file_vmservice_proto_msgTypes[86]
+	mi := &file_vmservice_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7049,7 +7115,7 @@ func (x *WindowsPCIDevice) String() string {
 func (*WindowsPCIDevice) ProtoMessage() {}
 
 func (x *WindowsPCIDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[86]
+	mi := &file_vmservice_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7062,7 +7128,7 @@ func (x *WindowsPCIDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WindowsPCIDevice.ProtoReflect.Descriptor instead.
 func (*WindowsPCIDevice) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{86}
+	return file_vmservice_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *WindowsPCIDevice) GetInstanceId() string {
@@ -7089,7 +7155,7 @@ type VirtioFs struct {
 
 func (x *VirtioFs) Reset() {
 	*x = VirtioFs{}
-	mi := &file_vmservice_proto_msgTypes[87]
+	mi := &file_vmservice_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7101,7 +7167,7 @@ func (x *VirtioFs) String() string {
 func (*VirtioFs) ProtoMessage() {}
 
 func (x *VirtioFs) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[87]
+	mi := &file_vmservice_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7114,7 +7180,7 @@ func (x *VirtioFs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioFs.ProtoReflect.Descriptor instead.
 func (*VirtioFs) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{87}
+	return file_vmservice_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *VirtioFs) GetTag() string {
@@ -7166,7 +7232,7 @@ type VirtioConsoleConfig struct {
 
 func (x *VirtioConsoleConfig) Reset() {
 	*x = VirtioConsoleConfig{}
-	mi := &file_vmservice_proto_msgTypes[88]
+	mi := &file_vmservice_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7178,7 +7244,7 @@ func (x *VirtioConsoleConfig) String() string {
 func (*VirtioConsoleConfig) ProtoMessage() {}
 
 func (x *VirtioConsoleConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[88]
+	mi := &file_vmservice_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7191,7 +7257,7 @@ func (x *VirtioConsoleConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioConsoleConfig.ProtoReflect.Descriptor instead.
 func (*VirtioConsoleConfig) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{88}
+	return file_vmservice_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *VirtioConsoleConfig) GetSocketPath() string {
@@ -7217,7 +7283,7 @@ type ModifyMemoryRequest struct {
 
 func (x *ModifyMemoryRequest) Reset() {
 	*x = ModifyMemoryRequest{}
-	mi := &file_vmservice_proto_msgTypes[89]
+	mi := &file_vmservice_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7229,7 +7295,7 @@ func (x *ModifyMemoryRequest) String() string {
 func (*ModifyMemoryRequest) ProtoMessage() {}
 
 func (x *ModifyMemoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[89]
+	mi := &file_vmservice_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7242,7 +7308,7 @@ func (x *ModifyMemoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModifyMemoryRequest.ProtoReflect.Descriptor instead.
 func (*ModifyMemoryRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{89}
+	return file_vmservice_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ModifyMemoryRequest) GetMemoryMb() uint64 {
@@ -7262,7 +7328,7 @@ type ModifyProcessorRequest struct {
 
 func (x *ModifyProcessorRequest) Reset() {
 	*x = ModifyProcessorRequest{}
-	mi := &file_vmservice_proto_msgTypes[90]
+	mi := &file_vmservice_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7274,7 +7340,7 @@ func (x *ModifyProcessorRequest) String() string {
 func (*ModifyProcessorRequest) ProtoMessage() {}
 
 func (x *ModifyProcessorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[90]
+	mi := &file_vmservice_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7287,7 +7353,7 @@ func (x *ModifyProcessorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModifyProcessorRequest.ProtoReflect.Descriptor instead.
 func (*ModifyProcessorRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{90}
+	return file_vmservice_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *ModifyProcessorRequest) GetProcessorIndex() uint32 {
@@ -7307,7 +7373,7 @@ type ModifyProcessorConfigRequest struct {
 
 func (x *ModifyProcessorConfigRequest) Reset() {
 	*x = ModifyProcessorConfigRequest{}
-	mi := &file_vmservice_proto_msgTypes[91]
+	mi := &file_vmservice_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7319,7 +7385,7 @@ func (x *ModifyProcessorConfigRequest) String() string {
 func (*ModifyProcessorConfigRequest) ProtoMessage() {}
 
 func (x *ModifyProcessorConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[91]
+	mi := &file_vmservice_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7332,7 +7398,7 @@ func (x *ModifyProcessorConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModifyProcessorConfigRequest.ProtoReflect.Descriptor instead.
 func (*ModifyProcessorConfigRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{91}
+	return file_vmservice_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ModifyProcessorConfigRequest) GetProcessorWeight() uint32 {
@@ -7370,7 +7436,7 @@ type HVSocketListener struct {
 
 func (x *HVSocketListener) Reset() {
 	*x = HVSocketListener{}
-	mi := &file_vmservice_proto_msgTypes[92]
+	mi := &file_vmservice_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7382,7 +7448,7 @@ func (x *HVSocketListener) String() string {
 func (*HVSocketListener) ProtoMessage() {}
 
 func (x *HVSocketListener) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[92]
+	mi := &file_vmservice_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7395,7 +7461,7 @@ func (x *HVSocketListener) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HVSocketListener.ProtoReflect.Descriptor instead.
 func (*HVSocketListener) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{92}
+	return file_vmservice_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *HVSocketListener) GetPath() string {
@@ -7468,7 +7534,7 @@ type ModifyResourceRequest struct {
 
 func (x *ModifyResourceRequest) Reset() {
 	*x = ModifyResourceRequest{}
-	mi := &file_vmservice_proto_msgTypes[93]
+	mi := &file_vmservice_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7480,7 +7546,7 @@ func (x *ModifyResourceRequest) String() string {
 func (*ModifyResourceRequest) ProtoMessage() {}
 
 func (x *ModifyResourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[93]
+	mi := &file_vmservice_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7493,7 +7559,7 @@ func (x *ModifyResourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModifyResourceRequest.ProtoReflect.Descriptor instead.
 func (*ModifyResourceRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{93}
+	return file_vmservice_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *ModifyResourceRequest) GetType() ModifyType {
@@ -7648,7 +7714,7 @@ type ModifyResourceResponse struct {
 
 func (x *ModifyResourceResponse) Reset() {
 	*x = ModifyResourceResponse{}
-	mi := &file_vmservice_proto_msgTypes[94]
+	mi := &file_vmservice_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7660,7 +7726,7 @@ func (x *ModifyResourceResponse) String() string {
 func (*ModifyResourceResponse) ProtoMessage() {}
 
 func (x *ModifyResourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[94]
+	mi := &file_vmservice_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7673,7 +7739,7 @@ func (x *ModifyResourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModifyResourceResponse.ProtoReflect.Descriptor instead.
 func (*ModifyResourceResponse) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{94}
+	return file_vmservice_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *ModifyResourceResponse) GetResult() isModifyResourceResponse_Result {
@@ -7718,7 +7784,7 @@ type AddPcieDeviceRequest struct {
 
 func (x *AddPcieDeviceRequest) Reset() {
 	*x = AddPcieDeviceRequest{}
-	mi := &file_vmservice_proto_msgTypes[95]
+	mi := &file_vmservice_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7730,7 +7796,7 @@ func (x *AddPcieDeviceRequest) String() string {
 func (*AddPcieDeviceRequest) ProtoMessage() {}
 
 func (x *AddPcieDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[95]
+	mi := &file_vmservice_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7743,7 +7809,7 @@ func (x *AddPcieDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddPcieDeviceRequest.ProtoReflect.Descriptor instead.
 func (*AddPcieDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{95}
+	return file_vmservice_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *AddPcieDeviceRequest) GetPortName() string {
@@ -7771,7 +7837,7 @@ type RemovePcieDeviceRequest struct {
 
 func (x *RemovePcieDeviceRequest) Reset() {
 	*x = RemovePcieDeviceRequest{}
-	mi := &file_vmservice_proto_msgTypes[96]
+	mi := &file_vmservice_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7783,7 +7849,7 @@ func (x *RemovePcieDeviceRequest) String() string {
 func (*RemovePcieDeviceRequest) ProtoMessage() {}
 
 func (x *RemovePcieDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[96]
+	mi := &file_vmservice_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7796,7 +7862,7 @@ func (x *RemovePcieDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePcieDeviceRequest.ProtoReflect.Descriptor instead.
 func (*RemovePcieDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{96}
+	return file_vmservice_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *RemovePcieDeviceRequest) GetPortName() string {
@@ -7820,7 +7886,7 @@ type AddVpciDeviceRequest struct {
 
 func (x *AddVpciDeviceRequest) Reset() {
 	*x = AddVpciDeviceRequest{}
-	mi := &file_vmservice_proto_msgTypes[97]
+	mi := &file_vmservice_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7832,7 +7898,7 @@ func (x *AddVpciDeviceRequest) String() string {
 func (*AddVpciDeviceRequest) ProtoMessage() {}
 
 func (x *AddVpciDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[97]
+	mi := &file_vmservice_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7845,7 +7911,7 @@ func (x *AddVpciDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddVpciDeviceRequest.ProtoReflect.Descriptor instead.
 func (*AddVpciDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{97}
+	return file_vmservice_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *AddVpciDeviceRequest) GetDevice() *PcieDeviceKind {
@@ -7873,7 +7939,7 @@ type RemoveVpciDeviceRequest struct {
 
 func (x *RemoveVpciDeviceRequest) Reset() {
 	*x = RemoveVpciDeviceRequest{}
-	mi := &file_vmservice_proto_msgTypes[98]
+	mi := &file_vmservice_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7885,7 +7951,7 @@ func (x *RemoveVpciDeviceRequest) String() string {
 func (*RemoveVpciDeviceRequest) ProtoMessage() {}
 
 func (x *RemoveVpciDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[98]
+	mi := &file_vmservice_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7898,7 +7964,7 @@ func (x *RemoveVpciDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveVpciDeviceRequest.ProtoReflect.Descriptor instead.
 func (*RemoveVpciDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{98}
+	return file_vmservice_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *RemoveVpciDeviceRequest) GetInstanceId() string {
@@ -7924,7 +7990,7 @@ type UEFI_InitialVariables struct {
 
 func (x *UEFI_InitialVariables) Reset() {
 	*x = UEFI_InitialVariables{}
-	mi := &file_vmservice_proto_msgTypes[99]
+	mi := &file_vmservice_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7936,7 +8002,7 @@ func (x *UEFI_InitialVariables) String() string {
 func (*UEFI_InitialVariables) ProtoMessage() {}
 
 func (x *UEFI_InitialVariables) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[99]
+	mi := &file_vmservice_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7990,7 +8056,7 @@ type VMConfig_GuestPowerActions struct {
 
 func (x *VMConfig_GuestPowerActions) Reset() {
 	*x = VMConfig_GuestPowerActions{}
-	mi := &file_vmservice_proto_msgTypes[100]
+	mi := &file_vmservice_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8002,7 +8068,7 @@ func (x *VMConfig_GuestPowerActions) String() string {
 func (*VMConfig_GuestPowerActions) ProtoMessage() {}
 
 func (x *VMConfig_GuestPowerActions) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[100]
+	mi := &file_vmservice_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8015,7 +8081,7 @@ func (x *VMConfig_GuestPowerActions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VMConfig_GuestPowerActions.ProtoReflect.Descriptor instead.
 func (*VMConfig_GuestPowerActions) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{60, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{61, 0}
 }
 
 func (x *VMConfig_GuestPowerActions) GetShutdown() VMConfig_GuestPowerAction {
@@ -8088,7 +8154,7 @@ type SerialConfig_Config struct {
 
 func (x *SerialConfig_Config) Reset() {
 	*x = SerialConfig_Config{}
-	mi := &file_vmservice_proto_msgTypes[101]
+	mi := &file_vmservice_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8100,7 +8166,7 @@ func (x *SerialConfig_Config) String() string {
 func (*SerialConfig_Config) ProtoMessage() {}
 
 func (x *SerialConfig_Config) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[101]
+	mi := &file_vmservice_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8113,7 +8179,7 @@ func (x *SerialConfig_Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SerialConfig_Config.ProtoReflect.Descriptor instead.
 func (*SerialConfig_Config) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{62, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{63, 0}
 }
 
 func (x *SerialConfig_Config) GetPort() uint32 {
@@ -8154,7 +8220,7 @@ type SMBIOSConfig_BIOS struct {
 
 func (x *SMBIOSConfig_BIOS) Reset() {
 	*x = SMBIOSConfig_BIOS{}
-	mi := &file_vmservice_proto_msgTypes[102]
+	mi := &file_vmservice_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8166,7 +8232,7 @@ func (x *SMBIOSConfig_BIOS) String() string {
 func (*SMBIOSConfig_BIOS) ProtoMessage() {}
 
 func (x *SMBIOSConfig_BIOS) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[102]
+	mi := &file_vmservice_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8179,7 +8245,7 @@ func (x *SMBIOSConfig_BIOS) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SMBIOSConfig_BIOS.ProtoReflect.Descriptor instead.
 func (*SMBIOSConfig_BIOS) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{64, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{65, 0}
 }
 
 func (x *SMBIOSConfig_BIOS) GetVendor() string {
@@ -8233,7 +8299,7 @@ type SMBIOSConfig_System struct {
 
 func (x *SMBIOSConfig_System) Reset() {
 	*x = SMBIOSConfig_System{}
-	mi := &file_vmservice_proto_msgTypes[103]
+	mi := &file_vmservice_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8245,7 +8311,7 @@ func (x *SMBIOSConfig_System) String() string {
 func (*SMBIOSConfig_System) ProtoMessage() {}
 
 func (x *SMBIOSConfig_System) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[103]
+	mi := &file_vmservice_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8258,7 +8324,7 @@ func (x *SMBIOSConfig_System) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SMBIOSConfig_System.ProtoReflect.Descriptor instead.
 func (*SMBIOSConfig_System) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{64, 1}
+	return file_vmservice_proto_rawDescGZIP(), []int{65, 1}
 }
 
 func (x *SMBIOSConfig_System) GetManufacturer() string {
@@ -8322,7 +8388,7 @@ type SMBIOSConfig_BIOS_Release struct {
 
 func (x *SMBIOSConfig_BIOS_Release) Reset() {
 	*x = SMBIOSConfig_BIOS_Release{}
-	mi := &file_vmservice_proto_msgTypes[104]
+	mi := &file_vmservice_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8334,7 +8400,7 @@ func (x *SMBIOSConfig_BIOS_Release) String() string {
 func (*SMBIOSConfig_BIOS_Release) ProtoMessage() {}
 
 func (x *SMBIOSConfig_BIOS_Release) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[104]
+	mi := &file_vmservice_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8347,7 +8413,7 @@ func (x *SMBIOSConfig_BIOS_Release) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SMBIOSConfig_BIOS_Release.ProtoReflect.Descriptor instead.
 func (*SMBIOSConfig_BIOS_Release) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{64, 0, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{65, 0, 0}
 }
 
 func (x *SMBIOSConfig_BIOS_Release) GetMajor() uint32 {
@@ -8376,7 +8442,7 @@ type CapabilitiesVMResponse_SupportedResource struct {
 
 func (x *CapabilitiesVMResponse_SupportedResource) Reset() {
 	*x = CapabilitiesVMResponse_SupportedResource{}
-	mi := &file_vmservice_proto_msgTypes[105]
+	mi := &file_vmservice_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8388,7 +8454,7 @@ func (x *CapabilitiesVMResponse_SupportedResource) String() string {
 func (*CapabilitiesVMResponse_SupportedResource) ProtoMessage() {}
 
 func (x *CapabilitiesVMResponse_SupportedResource) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[105]
+	mi := &file_vmservice_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8401,7 +8467,7 @@ func (x *CapabilitiesVMResponse_SupportedResource) ProtoReflect() protoreflect.M
 
 // Deprecated: Use CapabilitiesVMResponse_SupportedResource.ProtoReflect.Descriptor instead.
 func (*CapabilitiesVMResponse_SupportedResource) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{75, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{76, 0}
 }
 
 func (x *CapabilitiesVMResponse_SupportedResource) GetAdd() bool {
@@ -8448,7 +8514,7 @@ type VirtioFs_WindowsOptions struct {
 
 func (x *VirtioFs_WindowsOptions) Reset() {
 	*x = VirtioFs_WindowsOptions{}
-	mi := &file_vmservice_proto_msgTypes[106]
+	mi := &file_vmservice_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8460,7 +8526,7 @@ func (x *VirtioFs_WindowsOptions) String() string {
 func (*VirtioFs_WindowsOptions) ProtoMessage() {}
 
 func (x *VirtioFs_WindowsOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_vmservice_proto_msgTypes[106]
+	mi := &file_vmservice_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8473,7 +8539,7 @@ func (x *VirtioFs_WindowsOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtioFs_WindowsOptions.ProtoReflect.Descriptor instead.
 func (*VirtioFs_WindowsOptions) Descriptor() ([]byte, []int) {
-	return file_vmservice_proto_rawDescGZIP(), []int{87, 0}
+	return file_vmservice_proto_rawDescGZIP(), []int{88, 0}
 }
 
 func (x *VirtioFs_WindowsOptions) GetUserTokenName() string {
@@ -8579,7 +8645,7 @@ const file_vmservice_proto_rawDesc = "" +
 	"\x0fGicMsiV2mConfig\x12 \n" +
 	"\tspi_count\x18\x01 \x01(\rH\x00R\bspiCount\x88\x01\x01B\f\n" +
 	"\n" +
-	"_spi_count\"\xfa\x02\n" +
+	"_spi_count\"\xc6\x03\n" +
 	"\rDevicesConfig\x122\n" +
 	"\n" +
 	"scsi_disks\x18\x01 \x03(\v2\x13.vmservice.SCSIDiskR\tscsiDisks\x125\n" +
@@ -8589,7 +8655,14 @@ const file_vmservice_proto_rawDesc = "" +
 	"nic_config\x18\x03 \x03(\v2\x14.vmservice.NICConfigR\tnicConfig\x12B\n" +
 	"\x0ewindows_device\x18\x04 \x03(\v2\x1b.vmservice.WindowsPCIDeviceR\rwindowsDevice\x12<\n" +
 	"\x0fvirtiofs_config\x18\x05 \x03(\v2\x13.vmservice.VirtioFsR\x0evirtiofsConfig\x12G\n" +
-	"\x0fvirtio_consoles\x18\x06 \x03(\v2\x1e.vmservice.VirtioConsoleConfigR\x0evirtioConsoles\"\xa5\x01\n" +
+	"\x0fvirtio_consoles\x18\x06 \x03(\v2\x1e.vmservice.VirtioConsoleConfigR\x0evirtioConsoles\x12J\n" +
+	"\x10scsi_controllers\x18\a \x03(\v2\x1f.vmservice.SCSIControllerConfigR\x0fscsiControllers\"W\n" +
+	"\x14SCSIControllerConfig\x12\x1e\n" +
+	"\n" +
+	"controller\x18\x01 \x01(\rR\n" +
+	"controller\x12\x1f\n" +
+	"\vinstance_id\x18\x02 \x01(\tR\n" +
+	"instanceId\"\xa5\x01\n" +
 	"\x0ePcieDeviceKind\x121\n" +
 	"\x06virtio\x18\x01 \x01(\v2\x17.vmservice.VirtioDeviceH\x00R\x06virtio\x12+\n" +
 	"\x04nvme\x18\x02 \x01(\v2\x15.vmservice.NvmeConfigH\x00R\x04nvme\x12+\n" +
@@ -9174,7 +9247,7 @@ func file_vmservice_proto_rawDescGZIP() []byte {
 }
 
 var file_vmservice_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
-var file_vmservice_proto_msgTypes = make([]protoimpl.MessageInfo, 107)
+var file_vmservice_proto_msgTypes = make([]protoimpl.MessageInfo, 108)
 var file_vmservice_proto_goTypes = []any{
 	(SnapshotMemoryPopulation)(0),                    // 0: vmservice.SnapshotMemoryPopulation
 	(RestoreKind)(0),                                 // 1: vmservice.RestoreKind
@@ -9208,267 +9281,269 @@ var file_vmservice_proto_goTypes = []any{
 	(*GicMsiItsConfig)(nil),                          // 29: vmservice.GicMsiItsConfig
 	(*GicMsiV2MConfig)(nil),                          // 30: vmservice.GicMsiV2mConfig
 	(*DevicesConfig)(nil),                            // 31: vmservice.DevicesConfig
-	(*PcieDeviceKind)(nil),                           // 32: vmservice.PcieDeviceKind
-	(*VirtioDevice)(nil),                             // 33: vmservice.VirtioDevice
-	(*VirtioMem)(nil),                                // 34: vmservice.VirtioMem
-	(*VirtioPmem)(nil),                               // 35: vmservice.VirtioPmem
-	(*PmemBackend)(nil),                              // 36: vmservice.PmemBackend
-	(*PmemFile)(nil),                                 // 37: vmservice.PmemFile
-	(*VirtioConsole)(nil),                            // 38: vmservice.VirtioConsole
-	(*SerialBackend)(nil),                            // 39: vmservice.SerialBackend
-	(*SerialRelay)(nil),                              // 40: vmservice.SerialRelay
-	(*SerialFile)(nil),                               // 41: vmservice.SerialFile
-	(*DiskBackend)(nil),                              // 42: vmservice.DiskBackend
-	(*MemoryDisk)(nil),                               // 43: vmservice.MemoryDisk
-	(*MemoryDiffDisk)(nil),                           // 44: vmservice.MemoryDiffDisk
-	(*FileDisk)(nil),                                 // 45: vmservice.FileDisk
-	(*VmgsConfig)(nil),                               // 46: vmservice.VmgsConfig
-	(*VirtioBlk)(nil),                                // 47: vmservice.VirtioBlk
-	(*VirtioNet)(nil),                                // 48: vmservice.VirtioNet
-	(*NicBackend)(nil),                               // 49: vmservice.NicBackend
-	(*VhostUser)(nil),                                // 50: vmservice.VhostUser
-	(*VhostUserDevice)(nil),                          // 51: vmservice.VhostUserDevice
-	(*VhostUserBlk)(nil),                             // 52: vmservice.VhostUserBlk
-	(*VhostUserFs)(nil),                              // 53: vmservice.VhostUserFs
-	(*VhostUserGeneric)(nil),                         // 54: vmservice.VhostUserGeneric
-	(*VirtioRng)(nil),                                // 55: vmservice.VirtioRng
-	(*VirtioRtc)(nil),                                // 56: vmservice.VirtioRtc
-	(*VirtioVsock)(nil),                              // 57: vmservice.VirtioVsock
-	(*NvmeConfig)(nil),                               // 58: vmservice.NvmeConfig
-	(*NvmeNamespace)(nil),                            // 59: vmservice.NvmeNamespace
-	(*VfioDevice)(nil),                               // 60: vmservice.VfioDevice
-	(*IommufdConfig)(nil),                            // 61: vmservice.IommufdConfig
-	(*VfioBarAddress)(nil),                           // 62: vmservice.VfioBarAddress
-	(*NumaConfig)(nil),                               // 63: vmservice.NumaConfig
-	(*NumaNode)(nil),                                 // 64: vmservice.NumaNode
-	(*VpAssignment)(nil),                             // 65: vmservice.VpAssignment
-	(*NodeMemoryConfig)(nil),                         // 66: vmservice.NodeMemoryConfig
-	(*NumaDistance)(nil),                             // 67: vmservice.NumaDistance
-	(*PcieTopologyConfig)(nil),                       // 68: vmservice.PcieTopologyConfig
-	(*PcieGenericInitiator)(nil),                     // 69: vmservice.PcieGenericInitiator
-	(*PcieRootComplex)(nil),                          // 70: vmservice.PcieRootComplex
-	(*PcieIommuConfig)(nil),                          // 71: vmservice.PcieIommuConfig
-	(*SmmuConfig)(nil),                               // 72: vmservice.SmmuConfig
-	(*PciePort)(nil),                                 // 73: vmservice.PciePort
-	(*PcieSwitch)(nil),                               // 74: vmservice.PcieSwitch
-	(*PcieAttachment)(nil),                           // 75: vmservice.PcieAttachment
-	(*VMConfig)(nil),                                 // 76: vmservice.VMConfig
-	(*WindowsOptions)(nil),                           // 77: vmservice.WindowsOptions
-	(*SerialConfig)(nil),                             // 78: vmservice.SerialConfig
-	(*HVSocketConfig)(nil),                           // 79: vmservice.HVSocketConfig
-	(*SMBIOSConfig)(nil),                             // 80: vmservice.SMBIOSConfig
-	(*CreateVMRequest)(nil),                          // 81: vmservice.CreateVMRequest
-	(*SaveVMRequest)(nil),                            // 82: vmservice.SaveVMRequest
-	(*SaveVMResponse)(nil),                           // 83: vmservice.SaveVMResponse
-	(*RestoreVMRequest)(nil),                         // 84: vmservice.RestoreVMRequest
-	(*RestoreVMResponse)(nil),                        // 85: vmservice.RestoreVMResponse
-	(*MemoryStats)(nil),                              // 86: vmservice.MemoryStats
-	(*NodeMemoryState)(nil),                          // 87: vmservice.NodeMemoryState
-	(*ProcessorStats)(nil),                           // 88: vmservice.ProcessorStats
-	(*PropertiesVMRequest)(nil),                      // 89: vmservice.PropertiesVMRequest
-	(*PropertiesVMResponse)(nil),                     // 90: vmservice.PropertiesVMResponse
-	(*CapabilitiesVMResponse)(nil),                   // 91: vmservice.CapabilitiesVMResponse
-	(*SCSIDisk)(nil),                                 // 92: vmservice.SCSIDisk
-	(*VPMEMDisk)(nil),                                // 93: vmservice.VPMEMDisk
-	(*NICConfig)(nil),                                // 94: vmservice.NICConfig
-	(*DioBackend)(nil),                               // 95: vmservice.DioBackend
-	(*TapBackend)(nil),                               // 96: vmservice.TapBackend
-	(*PortConfig)(nil),                               // 97: vmservice.PortConfig
-	(*ConsommeBackend)(nil),                          // 98: vmservice.ConsommeBackend
-	(*CreateVirtualAddressRequest)(nil),              // 99: vmservice.CreateVirtualAddressRequest
-	(*CreateVirtualAddressResponse)(nil),             // 100: vmservice.CreateVirtualAddressResponse
-	(*AddDnsRecordRequest)(nil),                      // 101: vmservice.AddDnsRecordRequest
-	(*WindowsPCIDevice)(nil),                         // 102: vmservice.WindowsPCIDevice
-	(*VirtioFs)(nil),                                 // 103: vmservice.VirtioFs
-	(*VirtioConsoleConfig)(nil),                      // 104: vmservice.VirtioConsoleConfig
-	(*ModifyMemoryRequest)(nil),                      // 105: vmservice.ModifyMemoryRequest
-	(*ModifyProcessorRequest)(nil),                   // 106: vmservice.ModifyProcessorRequest
-	(*ModifyProcessorConfigRequest)(nil),             // 107: vmservice.ModifyProcessorConfigRequest
-	(*HVSocketListener)(nil),                         // 108: vmservice.HVSocketListener
-	(*ModifyResourceRequest)(nil),                    // 109: vmservice.ModifyResourceRequest
-	(*ModifyResourceResponse)(nil),                   // 110: vmservice.ModifyResourceResponse
-	(*AddPcieDeviceRequest)(nil),                     // 111: vmservice.AddPcieDeviceRequest
-	(*RemovePcieDeviceRequest)(nil),                  // 112: vmservice.RemovePcieDeviceRequest
-	(*AddVpciDeviceRequest)(nil),                     // 113: vmservice.AddVpciDeviceRequest
-	(*RemoveVpciDeviceRequest)(nil),                  // 114: vmservice.RemoveVpciDeviceRequest
-	(*UEFI_InitialVariables)(nil),                    // 115: vmservice.UEFI.InitialVariables
-	(*VMConfig_GuestPowerActions)(nil),               // 116: vmservice.VMConfig.GuestPowerActions
-	(*SerialConfig_Config)(nil),                      // 117: vmservice.SerialConfig.Config
-	(*SMBIOSConfig_BIOS)(nil),                        // 118: vmservice.SMBIOSConfig.BIOS
-	(*SMBIOSConfig_System)(nil),                      // 119: vmservice.SMBIOSConfig.System
-	(*SMBIOSConfig_BIOS_Release)(nil),                // 120: vmservice.SMBIOSConfig.BIOS.Release
-	(*CapabilitiesVMResponse_SupportedResource)(nil), // 121: vmservice.CapabilitiesVMResponse.SupportedResource
-	(*VirtioFs_WindowsOptions)(nil),                  // 122: vmservice.VirtioFs.WindowsOptions
-	(*emptypb.Empty)(nil),                            // 123: google.protobuf.Empty
+	(*SCSIControllerConfig)(nil),                     // 32: vmservice.SCSIControllerConfig
+	(*PcieDeviceKind)(nil),                           // 33: vmservice.PcieDeviceKind
+	(*VirtioDevice)(nil),                             // 34: vmservice.VirtioDevice
+	(*VirtioMem)(nil),                                // 35: vmservice.VirtioMem
+	(*VirtioPmem)(nil),                               // 36: vmservice.VirtioPmem
+	(*PmemBackend)(nil),                              // 37: vmservice.PmemBackend
+	(*PmemFile)(nil),                                 // 38: vmservice.PmemFile
+	(*VirtioConsole)(nil),                            // 39: vmservice.VirtioConsole
+	(*SerialBackend)(nil),                            // 40: vmservice.SerialBackend
+	(*SerialRelay)(nil),                              // 41: vmservice.SerialRelay
+	(*SerialFile)(nil),                               // 42: vmservice.SerialFile
+	(*DiskBackend)(nil),                              // 43: vmservice.DiskBackend
+	(*MemoryDisk)(nil),                               // 44: vmservice.MemoryDisk
+	(*MemoryDiffDisk)(nil),                           // 45: vmservice.MemoryDiffDisk
+	(*FileDisk)(nil),                                 // 46: vmservice.FileDisk
+	(*VmgsConfig)(nil),                               // 47: vmservice.VmgsConfig
+	(*VirtioBlk)(nil),                                // 48: vmservice.VirtioBlk
+	(*VirtioNet)(nil),                                // 49: vmservice.VirtioNet
+	(*NicBackend)(nil),                               // 50: vmservice.NicBackend
+	(*VhostUser)(nil),                                // 51: vmservice.VhostUser
+	(*VhostUserDevice)(nil),                          // 52: vmservice.VhostUserDevice
+	(*VhostUserBlk)(nil),                             // 53: vmservice.VhostUserBlk
+	(*VhostUserFs)(nil),                              // 54: vmservice.VhostUserFs
+	(*VhostUserGeneric)(nil),                         // 55: vmservice.VhostUserGeneric
+	(*VirtioRng)(nil),                                // 56: vmservice.VirtioRng
+	(*VirtioRtc)(nil),                                // 57: vmservice.VirtioRtc
+	(*VirtioVsock)(nil),                              // 58: vmservice.VirtioVsock
+	(*NvmeConfig)(nil),                               // 59: vmservice.NvmeConfig
+	(*NvmeNamespace)(nil),                            // 60: vmservice.NvmeNamespace
+	(*VfioDevice)(nil),                               // 61: vmservice.VfioDevice
+	(*IommufdConfig)(nil),                            // 62: vmservice.IommufdConfig
+	(*VfioBarAddress)(nil),                           // 63: vmservice.VfioBarAddress
+	(*NumaConfig)(nil),                               // 64: vmservice.NumaConfig
+	(*NumaNode)(nil),                                 // 65: vmservice.NumaNode
+	(*VpAssignment)(nil),                             // 66: vmservice.VpAssignment
+	(*NodeMemoryConfig)(nil),                         // 67: vmservice.NodeMemoryConfig
+	(*NumaDistance)(nil),                             // 68: vmservice.NumaDistance
+	(*PcieTopologyConfig)(nil),                       // 69: vmservice.PcieTopologyConfig
+	(*PcieGenericInitiator)(nil),                     // 70: vmservice.PcieGenericInitiator
+	(*PcieRootComplex)(nil),                          // 71: vmservice.PcieRootComplex
+	(*PcieIommuConfig)(nil),                          // 72: vmservice.PcieIommuConfig
+	(*SmmuConfig)(nil),                               // 73: vmservice.SmmuConfig
+	(*PciePort)(nil),                                 // 74: vmservice.PciePort
+	(*PcieSwitch)(nil),                               // 75: vmservice.PcieSwitch
+	(*PcieAttachment)(nil),                           // 76: vmservice.PcieAttachment
+	(*VMConfig)(nil),                                 // 77: vmservice.VMConfig
+	(*WindowsOptions)(nil),                           // 78: vmservice.WindowsOptions
+	(*SerialConfig)(nil),                             // 79: vmservice.SerialConfig
+	(*HVSocketConfig)(nil),                           // 80: vmservice.HVSocketConfig
+	(*SMBIOSConfig)(nil),                             // 81: vmservice.SMBIOSConfig
+	(*CreateVMRequest)(nil),                          // 82: vmservice.CreateVMRequest
+	(*SaveVMRequest)(nil),                            // 83: vmservice.SaveVMRequest
+	(*SaveVMResponse)(nil),                           // 84: vmservice.SaveVMResponse
+	(*RestoreVMRequest)(nil),                         // 85: vmservice.RestoreVMRequest
+	(*RestoreVMResponse)(nil),                        // 86: vmservice.RestoreVMResponse
+	(*MemoryStats)(nil),                              // 87: vmservice.MemoryStats
+	(*NodeMemoryState)(nil),                          // 88: vmservice.NodeMemoryState
+	(*ProcessorStats)(nil),                           // 89: vmservice.ProcessorStats
+	(*PropertiesVMRequest)(nil),                      // 90: vmservice.PropertiesVMRequest
+	(*PropertiesVMResponse)(nil),                     // 91: vmservice.PropertiesVMResponse
+	(*CapabilitiesVMResponse)(nil),                   // 92: vmservice.CapabilitiesVMResponse
+	(*SCSIDisk)(nil),                                 // 93: vmservice.SCSIDisk
+	(*VPMEMDisk)(nil),                                // 94: vmservice.VPMEMDisk
+	(*NICConfig)(nil),                                // 95: vmservice.NICConfig
+	(*DioBackend)(nil),                               // 96: vmservice.DioBackend
+	(*TapBackend)(nil),                               // 97: vmservice.TapBackend
+	(*PortConfig)(nil),                               // 98: vmservice.PortConfig
+	(*ConsommeBackend)(nil),                          // 99: vmservice.ConsommeBackend
+	(*CreateVirtualAddressRequest)(nil),              // 100: vmservice.CreateVirtualAddressRequest
+	(*CreateVirtualAddressResponse)(nil),             // 101: vmservice.CreateVirtualAddressResponse
+	(*AddDnsRecordRequest)(nil),                      // 102: vmservice.AddDnsRecordRequest
+	(*WindowsPCIDevice)(nil),                         // 103: vmservice.WindowsPCIDevice
+	(*VirtioFs)(nil),                                 // 104: vmservice.VirtioFs
+	(*VirtioConsoleConfig)(nil),                      // 105: vmservice.VirtioConsoleConfig
+	(*ModifyMemoryRequest)(nil),                      // 106: vmservice.ModifyMemoryRequest
+	(*ModifyProcessorRequest)(nil),                   // 107: vmservice.ModifyProcessorRequest
+	(*ModifyProcessorConfigRequest)(nil),             // 108: vmservice.ModifyProcessorConfigRequest
+	(*HVSocketListener)(nil),                         // 109: vmservice.HVSocketListener
+	(*ModifyResourceRequest)(nil),                    // 110: vmservice.ModifyResourceRequest
+	(*ModifyResourceResponse)(nil),                   // 111: vmservice.ModifyResourceResponse
+	(*AddPcieDeviceRequest)(nil),                     // 112: vmservice.AddPcieDeviceRequest
+	(*RemovePcieDeviceRequest)(nil),                  // 113: vmservice.RemovePcieDeviceRequest
+	(*AddVpciDeviceRequest)(nil),                     // 114: vmservice.AddVpciDeviceRequest
+	(*RemoveVpciDeviceRequest)(nil),                  // 115: vmservice.RemoveVpciDeviceRequest
+	(*UEFI_InitialVariables)(nil),                    // 116: vmservice.UEFI.InitialVariables
+	(*VMConfig_GuestPowerActions)(nil),               // 117: vmservice.VMConfig.GuestPowerActions
+	(*SerialConfig_Config)(nil),                      // 118: vmservice.SerialConfig.Config
+	(*SMBIOSConfig_BIOS)(nil),                        // 119: vmservice.SMBIOSConfig.BIOS
+	(*SMBIOSConfig_System)(nil),                      // 120: vmservice.SMBIOSConfig.System
+	(*SMBIOSConfig_BIOS_Release)(nil),                // 121: vmservice.SMBIOSConfig.BIOS.Release
+	(*CapabilitiesVMResponse_SupportedResource)(nil), // 122: vmservice.CapabilitiesVMResponse.SupportedResource
+	(*VirtioFs_WindowsOptions)(nil),                  // 123: vmservice.VirtioFs.WindowsOptions
+	(*emptypb.Empty)(nil),                            // 124: google.protobuf.Empty
 }
 var file_vmservice_proto_depIdxs = []int32{
 	7,   // 0: vmservice.ShutdownVMRequest.mechanism:type_name -> vmservice.ShutdownVMRequest.Mechanism
 	8,   // 1: vmservice.ShutdownVMRequest.operation:type_name -> vmservice.ShutdownVMRequest.Operation
 	9,   // 2: vmservice.IgvmBoot.personality:type_name -> vmservice.IgvmBoot.Personality
-	123, // 3: vmservice.IsolationConfig.none:type_name -> google.protobuf.Empty
+	124, // 3: vmservice.IsolationConfig.none:type_name -> google.protobuf.Empty
 	20,  // 4: vmservice.IsolationConfig.snp:type_name -> vmservice.SnpIsolationConfig
-	115, // 5: vmservice.UEFI.initial_variables:type_name -> vmservice.UEFI.InitialVariables
+	116, // 5: vmservice.UEFI.initial_variables:type_name -> vmservice.UEFI.InitialVariables
 	25,  // 6: vmservice.MemorySource.snapshot:type_name -> vmservice.SnapshotMemorySource
 	0,   // 7: vmservice.SnapshotMemorySource.population:type_name -> vmservice.SnapshotMemoryPopulation
 	27,  // 8: vmservice.ProcessorConfig.x86:type_name -> vmservice.ProcessorX86Config
 	28,  // 9: vmservice.ProcessorConfig.aarch64:type_name -> vmservice.ProcessorAarch64Config
 	29,  // 10: vmservice.ProcessorAarch64Config.msi_its:type_name -> vmservice.GicMsiItsConfig
 	30,  // 11: vmservice.ProcessorAarch64Config.msi_v2m:type_name -> vmservice.GicMsiV2mConfig
-	92,  // 12: vmservice.DevicesConfig.scsi_disks:type_name -> vmservice.SCSIDisk
-	93,  // 13: vmservice.DevicesConfig.vpmem_disks:type_name -> vmservice.VPMEMDisk
-	94,  // 14: vmservice.DevicesConfig.nic_config:type_name -> vmservice.NICConfig
-	102, // 15: vmservice.DevicesConfig.windows_device:type_name -> vmservice.WindowsPCIDevice
-	103, // 16: vmservice.DevicesConfig.virtiofs_config:type_name -> vmservice.VirtioFs
-	104, // 17: vmservice.DevicesConfig.virtio_consoles:type_name -> vmservice.VirtioConsoleConfig
-	33,  // 18: vmservice.PcieDeviceKind.virtio:type_name -> vmservice.VirtioDevice
-	58,  // 19: vmservice.PcieDeviceKind.nvme:type_name -> vmservice.NvmeConfig
-	60,  // 20: vmservice.PcieDeviceKind.vfio:type_name -> vmservice.VfioDevice
-	47,  // 21: vmservice.VirtioDevice.blk:type_name -> vmservice.VirtioBlk
-	48,  // 22: vmservice.VirtioDevice.net:type_name -> vmservice.VirtioNet
-	55,  // 23: vmservice.VirtioDevice.rng:type_name -> vmservice.VirtioRng
-	57,  // 24: vmservice.VirtioDevice.vsock:type_name -> vmservice.VirtioVsock
-	38,  // 25: vmservice.VirtioDevice.console:type_name -> vmservice.VirtioConsole
-	50,  // 26: vmservice.VirtioDevice.vhost_user:type_name -> vmservice.VhostUser
-	103, // 27: vmservice.VirtioDevice.fs:type_name -> vmservice.VirtioFs
-	56,  // 28: vmservice.VirtioDevice.rtc:type_name -> vmservice.VirtioRtc
-	35,  // 29: vmservice.VirtioDevice.pmem:type_name -> vmservice.VirtioPmem
-	34,  // 30: vmservice.VirtioDevice.mem:type_name -> vmservice.VirtioMem
-	36,  // 31: vmservice.VirtioPmem.backend:type_name -> vmservice.PmemBackend
-	37,  // 32: vmservice.PmemBackend.file:type_name -> vmservice.PmemFile
-	39,  // 33: vmservice.VirtioConsole.backend:type_name -> vmservice.SerialBackend
-	40,  // 34: vmservice.SerialBackend.relay:type_name -> vmservice.SerialRelay
-	41,  // 35: vmservice.SerialBackend.file:type_name -> vmservice.SerialFile
-	45,  // 36: vmservice.DiskBackend.file:type_name -> vmservice.FileDisk
-	43,  // 37: vmservice.DiskBackend.memory:type_name -> vmservice.MemoryDisk
-	44,  // 38: vmservice.DiskBackend.memory_diff:type_name -> vmservice.MemoryDiffDisk
-	42,  // 39: vmservice.MemoryDiffDisk.lower:type_name -> vmservice.DiskBackend
-	42,  // 40: vmservice.VmgsConfig.backend:type_name -> vmservice.DiskBackend
-	11,  // 41: vmservice.VmgsConfig.provision_condition:type_name -> vmservice.VmgsConfig.ProvisionCondition
-	42,  // 42: vmservice.VirtioBlk.backend:type_name -> vmservice.DiskBackend
-	49,  // 43: vmservice.VirtioNet.backend:type_name -> vmservice.NicBackend
-	95,  // 44: vmservice.NicBackend.dio:type_name -> vmservice.DioBackend
-	96,  // 45: vmservice.NicBackend.tap:type_name -> vmservice.TapBackend
-	98,  // 46: vmservice.NicBackend.consomme:type_name -> vmservice.ConsommeBackend
-	51,  // 47: vmservice.VhostUser.device:type_name -> vmservice.VhostUserDevice
-	52,  // 48: vmservice.VhostUserDevice.blk:type_name -> vmservice.VhostUserBlk
-	53,  // 49: vmservice.VhostUserDevice.fs:type_name -> vmservice.VhostUserFs
-	54,  // 50: vmservice.VhostUserDevice.other:type_name -> vmservice.VhostUserGeneric
-	59,  // 51: vmservice.NvmeConfig.namespaces:type_name -> vmservice.NvmeNamespace
-	42,  // 52: vmservice.NvmeNamespace.backend:type_name -> vmservice.DiskBackend
-	62,  // 53: vmservice.VfioDevice.bar_addresses:type_name -> vmservice.VfioBarAddress
-	123, // 54: vmservice.VfioBarAddress.host:type_name -> google.protobuf.Empty
-	64,  // 55: vmservice.NumaConfig.nodes:type_name -> vmservice.NumaNode
-	67,  // 56: vmservice.NumaConfig.distances:type_name -> vmservice.NumaDistance
-	66,  // 57: vmservice.NumaNode.memory:type_name -> vmservice.NodeMemoryConfig
-	65,  // 58: vmservice.NumaNode.vps:type_name -> vmservice.VpAssignment
-	24,  // 59: vmservice.NodeMemoryConfig.source:type_name -> vmservice.MemorySource
-	70,  // 60: vmservice.PcieTopologyConfig.root_complexes:type_name -> vmservice.PcieRootComplex
-	69,  // 61: vmservice.PcieTopologyConfig.generic_initiators:type_name -> vmservice.PcieGenericInitiator
-	73,  // 62: vmservice.PcieRootComplex.root_ports:type_name -> vmservice.PciePort
-	71,  // 63: vmservice.PcieRootComplex.iommu:type_name -> vmservice.PcieIommuConfig
-	72,  // 64: vmservice.PcieIommuConfig.smmu:type_name -> vmservice.SmmuConfig
-	75,  // 65: vmservice.PciePort.attached:type_name -> vmservice.PcieAttachment
-	73,  // 66: vmservice.PcieSwitch.downstream_ports:type_name -> vmservice.PciePort
-	32,  // 67: vmservice.PcieAttachment.device:type_name -> vmservice.PcieDeviceKind
-	74,  // 68: vmservice.PcieAttachment.switch:type_name -> vmservice.PcieSwitch
-	23,  // 69: vmservice.VMConfig.memory_config:type_name -> vmservice.MemoryConfig
-	26,  // 70: vmservice.VMConfig.processor_config:type_name -> vmservice.ProcessorConfig
-	31,  // 71: vmservice.VMConfig.devices_config:type_name -> vmservice.DevicesConfig
-	78,  // 72: vmservice.VMConfig.serial_config:type_name -> vmservice.SerialConfig
-	18,  // 73: vmservice.VMConfig.direct_boot:type_name -> vmservice.DirectBoot
-	22,  // 74: vmservice.VMConfig.uefi:type_name -> vmservice.UEFI
-	19,  // 75: vmservice.VMConfig.igvm:type_name -> vmservice.IgvmBoot
-	77,  // 76: vmservice.VMConfig.windows_options:type_name -> vmservice.WindowsOptions
-	79,  // 77: vmservice.VMConfig.hvsocket_config:type_name -> vmservice.HVSocketConfig
-	63,  // 78: vmservice.VMConfig.numa_config:type_name -> vmservice.NumaConfig
-	68,  // 79: vmservice.VMConfig.pcie:type_name -> vmservice.PcieTopologyConfig
-	116, // 80: vmservice.VMConfig.guest_power_actions:type_name -> vmservice.VMConfig.GuestPowerActions
-	80,  // 81: vmservice.VMConfig.smbios_config:type_name -> vmservice.SMBIOSConfig
-	61,  // 82: vmservice.VMConfig.iommufds:type_name -> vmservice.IommufdConfig
-	21,  // 83: vmservice.VMConfig.isolation_config:type_name -> vmservice.IsolationConfig
-	46,  // 84: vmservice.VMConfig.vmgs:type_name -> vmservice.VmgsConfig
-	117, // 85: vmservice.SerialConfig.ports:type_name -> vmservice.SerialConfig.Config
-	118, // 86: vmservice.SMBIOSConfig.bios:type_name -> vmservice.SMBIOSConfig.BIOS
-	119, // 87: vmservice.SMBIOSConfig.system:type_name -> vmservice.SMBIOSConfig.System
-	76,  // 88: vmservice.CreateVMRequest.config:type_name -> vmservice.VMConfig
-	76,  // 89: vmservice.RestoreVMRequest.config:type_name -> vmservice.VMConfig
-	1,   // 90: vmservice.RestoreVMRequest.kind:type_name -> vmservice.RestoreKind
-	13,  // 91: vmservice.PropertiesVMRequest.types:type_name -> vmservice.PropertiesVMRequest.PropertiesType
-	86,  // 92: vmservice.PropertiesVMResponse.memory_stats:type_name -> vmservice.MemoryStats
-	88,  // 93: vmservice.PropertiesVMResponse.processor_stats:type_name -> vmservice.ProcessorStats
-	2,   // 94: vmservice.PropertiesVMResponse.state:type_name -> vmservice.VmState
-	87,  // 95: vmservice.PropertiesVMResponse.memory:type_name -> vmservice.NodeMemoryState
-	121, // 96: vmservice.CapabilitiesVMResponse.supported_resources:type_name -> vmservice.CapabilitiesVMResponse.SupportedResource
-	15,  // 97: vmservice.CapabilitiesVMResponse.supported_guest_os:type_name -> vmservice.CapabilitiesVMResponse.SupportedGuestOS
-	4,   // 98: vmservice.SCSIDisk.type:type_name -> vmservice.DiskType
-	4,   // 99: vmservice.VPMEMDisk.type:type_name -> vmservice.DiskType
-	95,  // 100: vmservice.NICConfig.dio:type_name -> vmservice.DioBackend
-	96,  // 101: vmservice.NICConfig.tap:type_name -> vmservice.TapBackend
-	98,  // 102: vmservice.NICConfig.consomme:type_name -> vmservice.ConsommeBackend
-	5,   // 103: vmservice.NICConfig.frontend:type_name -> vmservice.NicFrontend
-	6,   // 104: vmservice.PortConfig.protocol:type_name -> vmservice.IpProtocol
-	97,  // 105: vmservice.ConsommeBackend.ports:type_name -> vmservice.PortConfig
-	101, // 106: vmservice.ConsommeBackend.add_dns_record:type_name -> vmservice.AddDnsRecordRequest
-	99,  // 107: vmservice.ConsommeBackend.create_virtual_address:type_name -> vmservice.CreateVirtualAddressRequest
-	122, // 108: vmservice.VirtioFs.windows_options:type_name -> vmservice.VirtioFs.WindowsOptions
-	3,   // 109: vmservice.ModifyResourceRequest.type:type_name -> vmservice.ModifyType
-	106, // 110: vmservice.ModifyResourceRequest.processor:type_name -> vmservice.ModifyProcessorRequest
-	107, // 111: vmservice.ModifyResourceRequest.processor_config:type_name -> vmservice.ModifyProcessorConfigRequest
-	105, // 112: vmservice.ModifyResourceRequest.memory:type_name -> vmservice.ModifyMemoryRequest
-	92,  // 113: vmservice.ModifyResourceRequest.scsi_disk:type_name -> vmservice.SCSIDisk
-	93,  // 114: vmservice.ModifyResourceRequest.vpmem_disk:type_name -> vmservice.VPMEMDisk
-	94,  // 115: vmservice.ModifyResourceRequest.nic_config:type_name -> vmservice.NICConfig
-	102, // 116: vmservice.ModifyResourceRequest.windows_device:type_name -> vmservice.WindowsPCIDevice
-	108, // 117: vmservice.ModifyResourceRequest.hvsocket_listener:type_name -> vmservice.HVSocketListener
-	100, // 118: vmservice.ModifyResourceResponse.virtual_address:type_name -> vmservice.CreateVirtualAddressResponse
-	32,  // 119: vmservice.AddPcieDeviceRequest.device:type_name -> vmservice.PcieDeviceKind
-	32,  // 120: vmservice.AddVpciDeviceRequest.device:type_name -> vmservice.PcieDeviceKind
-	10,  // 121: vmservice.UEFI.InitialVariables.secure_boot_template:type_name -> vmservice.UEFI.InitialVariables.SecureBootTemplate
-	12,  // 122: vmservice.VMConfig.GuestPowerActions.shutdown:type_name -> vmservice.VMConfig.GuestPowerAction
-	12,  // 123: vmservice.VMConfig.GuestPowerActions.reset:type_name -> vmservice.VMConfig.GuestPowerAction
-	12,  // 124: vmservice.VMConfig.GuestPowerActions.crash:type_name -> vmservice.VMConfig.GuestPowerAction
-	12,  // 125: vmservice.VMConfig.GuestPowerActions.watchdog:type_name -> vmservice.VMConfig.GuestPowerAction
-	120, // 126: vmservice.SMBIOSConfig.BIOS.release:type_name -> vmservice.SMBIOSConfig.BIOS.Release
-	14,  // 127: vmservice.CapabilitiesVMResponse.SupportedResource.resource:type_name -> vmservice.CapabilitiesVMResponse.Resource
-	81,  // 128: vmservice.VM.CreateVM:input_type -> vmservice.CreateVMRequest
-	123, // 129: vmservice.VM.TeardownVM:input_type -> google.protobuf.Empty
-	123, // 130: vmservice.VM.PauseVM:input_type -> google.protobuf.Empty
-	123, // 131: vmservice.VM.ResumeVM:input_type -> google.protobuf.Empty
-	17,  // 132: vmservice.VM.ResizeRAM:input_type -> vmservice.ResizeRAMRequest
-	82,  // 133: vmservice.VM.SaveVM:input_type -> vmservice.SaveVMRequest
-	84,  // 134: vmservice.VM.RestoreVM:input_type -> vmservice.RestoreVMRequest
-	16,  // 135: vmservice.VM.ShutdownVM:input_type -> vmservice.ShutdownVMRequest
-	123, // 136: vmservice.VM.WaitVM:input_type -> google.protobuf.Empty
-	123, // 137: vmservice.VM.CapabilitiesVM:input_type -> google.protobuf.Empty
-	89,  // 138: vmservice.VM.PropertiesVM:input_type -> vmservice.PropertiesVMRequest
-	109, // 139: vmservice.VM.ModifyResource:input_type -> vmservice.ModifyResourceRequest
-	111, // 140: vmservice.VM.AddPcieDevice:input_type -> vmservice.AddPcieDeviceRequest
-	112, // 141: vmservice.VM.RemovePcieDevice:input_type -> vmservice.RemovePcieDeviceRequest
-	113, // 142: vmservice.VM.AddVpciDevice:input_type -> vmservice.AddVpciDeviceRequest
-	114, // 143: vmservice.VM.RemoveVpciDevice:input_type -> vmservice.RemoveVpciDeviceRequest
-	123, // 144: vmservice.VM.Quit:input_type -> google.protobuf.Empty
-	123, // 145: vmservice.VM.CreateVM:output_type -> google.protobuf.Empty
-	123, // 146: vmservice.VM.TeardownVM:output_type -> google.protobuf.Empty
-	123, // 147: vmservice.VM.PauseVM:output_type -> google.protobuf.Empty
-	123, // 148: vmservice.VM.ResumeVM:output_type -> google.protobuf.Empty
-	123, // 149: vmservice.VM.ResizeRAM:output_type -> google.protobuf.Empty
-	83,  // 150: vmservice.VM.SaveVM:output_type -> vmservice.SaveVMResponse
-	85,  // 151: vmservice.VM.RestoreVM:output_type -> vmservice.RestoreVMResponse
-	123, // 152: vmservice.VM.ShutdownVM:output_type -> google.protobuf.Empty
-	123, // 153: vmservice.VM.WaitVM:output_type -> google.protobuf.Empty
-	91,  // 154: vmservice.VM.CapabilitiesVM:output_type -> vmservice.CapabilitiesVMResponse
-	90,  // 155: vmservice.VM.PropertiesVM:output_type -> vmservice.PropertiesVMResponse
-	110, // 156: vmservice.VM.ModifyResource:output_type -> vmservice.ModifyResourceResponse
-	123, // 157: vmservice.VM.AddPcieDevice:output_type -> google.protobuf.Empty
-	123, // 158: vmservice.VM.RemovePcieDevice:output_type -> google.protobuf.Empty
-	123, // 159: vmservice.VM.AddVpciDevice:output_type -> google.protobuf.Empty
-	123, // 160: vmservice.VM.RemoveVpciDevice:output_type -> google.protobuf.Empty
-	123, // 161: vmservice.VM.Quit:output_type -> google.protobuf.Empty
-	145, // [145:162] is the sub-list for method output_type
-	128, // [128:145] is the sub-list for method input_type
-	128, // [128:128] is the sub-list for extension type_name
-	128, // [128:128] is the sub-list for extension extendee
-	0,   // [0:128] is the sub-list for field type_name
+	93,  // 12: vmservice.DevicesConfig.scsi_disks:type_name -> vmservice.SCSIDisk
+	94,  // 13: vmservice.DevicesConfig.vpmem_disks:type_name -> vmservice.VPMEMDisk
+	95,  // 14: vmservice.DevicesConfig.nic_config:type_name -> vmservice.NICConfig
+	103, // 15: vmservice.DevicesConfig.windows_device:type_name -> vmservice.WindowsPCIDevice
+	104, // 16: vmservice.DevicesConfig.virtiofs_config:type_name -> vmservice.VirtioFs
+	105, // 17: vmservice.DevicesConfig.virtio_consoles:type_name -> vmservice.VirtioConsoleConfig
+	32,  // 18: vmservice.DevicesConfig.scsi_controllers:type_name -> vmservice.SCSIControllerConfig
+	34,  // 19: vmservice.PcieDeviceKind.virtio:type_name -> vmservice.VirtioDevice
+	59,  // 20: vmservice.PcieDeviceKind.nvme:type_name -> vmservice.NvmeConfig
+	61,  // 21: vmservice.PcieDeviceKind.vfio:type_name -> vmservice.VfioDevice
+	48,  // 22: vmservice.VirtioDevice.blk:type_name -> vmservice.VirtioBlk
+	49,  // 23: vmservice.VirtioDevice.net:type_name -> vmservice.VirtioNet
+	56,  // 24: vmservice.VirtioDevice.rng:type_name -> vmservice.VirtioRng
+	58,  // 25: vmservice.VirtioDevice.vsock:type_name -> vmservice.VirtioVsock
+	39,  // 26: vmservice.VirtioDevice.console:type_name -> vmservice.VirtioConsole
+	51,  // 27: vmservice.VirtioDevice.vhost_user:type_name -> vmservice.VhostUser
+	104, // 28: vmservice.VirtioDevice.fs:type_name -> vmservice.VirtioFs
+	57,  // 29: vmservice.VirtioDevice.rtc:type_name -> vmservice.VirtioRtc
+	36,  // 30: vmservice.VirtioDevice.pmem:type_name -> vmservice.VirtioPmem
+	35,  // 31: vmservice.VirtioDevice.mem:type_name -> vmservice.VirtioMem
+	37,  // 32: vmservice.VirtioPmem.backend:type_name -> vmservice.PmemBackend
+	38,  // 33: vmservice.PmemBackend.file:type_name -> vmservice.PmemFile
+	40,  // 34: vmservice.VirtioConsole.backend:type_name -> vmservice.SerialBackend
+	41,  // 35: vmservice.SerialBackend.relay:type_name -> vmservice.SerialRelay
+	42,  // 36: vmservice.SerialBackend.file:type_name -> vmservice.SerialFile
+	46,  // 37: vmservice.DiskBackend.file:type_name -> vmservice.FileDisk
+	44,  // 38: vmservice.DiskBackend.memory:type_name -> vmservice.MemoryDisk
+	45,  // 39: vmservice.DiskBackend.memory_diff:type_name -> vmservice.MemoryDiffDisk
+	43,  // 40: vmservice.MemoryDiffDisk.lower:type_name -> vmservice.DiskBackend
+	43,  // 41: vmservice.VmgsConfig.backend:type_name -> vmservice.DiskBackend
+	11,  // 42: vmservice.VmgsConfig.provision_condition:type_name -> vmservice.VmgsConfig.ProvisionCondition
+	43,  // 43: vmservice.VirtioBlk.backend:type_name -> vmservice.DiskBackend
+	50,  // 44: vmservice.VirtioNet.backend:type_name -> vmservice.NicBackend
+	96,  // 45: vmservice.NicBackend.dio:type_name -> vmservice.DioBackend
+	97,  // 46: vmservice.NicBackend.tap:type_name -> vmservice.TapBackend
+	99,  // 47: vmservice.NicBackend.consomme:type_name -> vmservice.ConsommeBackend
+	52,  // 48: vmservice.VhostUser.device:type_name -> vmservice.VhostUserDevice
+	53,  // 49: vmservice.VhostUserDevice.blk:type_name -> vmservice.VhostUserBlk
+	54,  // 50: vmservice.VhostUserDevice.fs:type_name -> vmservice.VhostUserFs
+	55,  // 51: vmservice.VhostUserDevice.other:type_name -> vmservice.VhostUserGeneric
+	60,  // 52: vmservice.NvmeConfig.namespaces:type_name -> vmservice.NvmeNamespace
+	43,  // 53: vmservice.NvmeNamespace.backend:type_name -> vmservice.DiskBackend
+	63,  // 54: vmservice.VfioDevice.bar_addresses:type_name -> vmservice.VfioBarAddress
+	124, // 55: vmservice.VfioBarAddress.host:type_name -> google.protobuf.Empty
+	65,  // 56: vmservice.NumaConfig.nodes:type_name -> vmservice.NumaNode
+	68,  // 57: vmservice.NumaConfig.distances:type_name -> vmservice.NumaDistance
+	67,  // 58: vmservice.NumaNode.memory:type_name -> vmservice.NodeMemoryConfig
+	66,  // 59: vmservice.NumaNode.vps:type_name -> vmservice.VpAssignment
+	24,  // 60: vmservice.NodeMemoryConfig.source:type_name -> vmservice.MemorySource
+	71,  // 61: vmservice.PcieTopologyConfig.root_complexes:type_name -> vmservice.PcieRootComplex
+	70,  // 62: vmservice.PcieTopologyConfig.generic_initiators:type_name -> vmservice.PcieGenericInitiator
+	74,  // 63: vmservice.PcieRootComplex.root_ports:type_name -> vmservice.PciePort
+	72,  // 64: vmservice.PcieRootComplex.iommu:type_name -> vmservice.PcieIommuConfig
+	73,  // 65: vmservice.PcieIommuConfig.smmu:type_name -> vmservice.SmmuConfig
+	76,  // 66: vmservice.PciePort.attached:type_name -> vmservice.PcieAttachment
+	74,  // 67: vmservice.PcieSwitch.downstream_ports:type_name -> vmservice.PciePort
+	33,  // 68: vmservice.PcieAttachment.device:type_name -> vmservice.PcieDeviceKind
+	75,  // 69: vmservice.PcieAttachment.switch:type_name -> vmservice.PcieSwitch
+	23,  // 70: vmservice.VMConfig.memory_config:type_name -> vmservice.MemoryConfig
+	26,  // 71: vmservice.VMConfig.processor_config:type_name -> vmservice.ProcessorConfig
+	31,  // 72: vmservice.VMConfig.devices_config:type_name -> vmservice.DevicesConfig
+	79,  // 73: vmservice.VMConfig.serial_config:type_name -> vmservice.SerialConfig
+	18,  // 74: vmservice.VMConfig.direct_boot:type_name -> vmservice.DirectBoot
+	22,  // 75: vmservice.VMConfig.uefi:type_name -> vmservice.UEFI
+	19,  // 76: vmservice.VMConfig.igvm:type_name -> vmservice.IgvmBoot
+	78,  // 77: vmservice.VMConfig.windows_options:type_name -> vmservice.WindowsOptions
+	80,  // 78: vmservice.VMConfig.hvsocket_config:type_name -> vmservice.HVSocketConfig
+	64,  // 79: vmservice.VMConfig.numa_config:type_name -> vmservice.NumaConfig
+	69,  // 80: vmservice.VMConfig.pcie:type_name -> vmservice.PcieTopologyConfig
+	117, // 81: vmservice.VMConfig.guest_power_actions:type_name -> vmservice.VMConfig.GuestPowerActions
+	81,  // 82: vmservice.VMConfig.smbios_config:type_name -> vmservice.SMBIOSConfig
+	62,  // 83: vmservice.VMConfig.iommufds:type_name -> vmservice.IommufdConfig
+	21,  // 84: vmservice.VMConfig.isolation_config:type_name -> vmservice.IsolationConfig
+	47,  // 85: vmservice.VMConfig.vmgs:type_name -> vmservice.VmgsConfig
+	118, // 86: vmservice.SerialConfig.ports:type_name -> vmservice.SerialConfig.Config
+	119, // 87: vmservice.SMBIOSConfig.bios:type_name -> vmservice.SMBIOSConfig.BIOS
+	120, // 88: vmservice.SMBIOSConfig.system:type_name -> vmservice.SMBIOSConfig.System
+	77,  // 89: vmservice.CreateVMRequest.config:type_name -> vmservice.VMConfig
+	77,  // 90: vmservice.RestoreVMRequest.config:type_name -> vmservice.VMConfig
+	1,   // 91: vmservice.RestoreVMRequest.kind:type_name -> vmservice.RestoreKind
+	13,  // 92: vmservice.PropertiesVMRequest.types:type_name -> vmservice.PropertiesVMRequest.PropertiesType
+	87,  // 93: vmservice.PropertiesVMResponse.memory_stats:type_name -> vmservice.MemoryStats
+	89,  // 94: vmservice.PropertiesVMResponse.processor_stats:type_name -> vmservice.ProcessorStats
+	2,   // 95: vmservice.PropertiesVMResponse.state:type_name -> vmservice.VmState
+	88,  // 96: vmservice.PropertiesVMResponse.memory:type_name -> vmservice.NodeMemoryState
+	122, // 97: vmservice.CapabilitiesVMResponse.supported_resources:type_name -> vmservice.CapabilitiesVMResponse.SupportedResource
+	15,  // 98: vmservice.CapabilitiesVMResponse.supported_guest_os:type_name -> vmservice.CapabilitiesVMResponse.SupportedGuestOS
+	4,   // 99: vmservice.SCSIDisk.type:type_name -> vmservice.DiskType
+	4,   // 100: vmservice.VPMEMDisk.type:type_name -> vmservice.DiskType
+	96,  // 101: vmservice.NICConfig.dio:type_name -> vmservice.DioBackend
+	97,  // 102: vmservice.NICConfig.tap:type_name -> vmservice.TapBackend
+	99,  // 103: vmservice.NICConfig.consomme:type_name -> vmservice.ConsommeBackend
+	5,   // 104: vmservice.NICConfig.frontend:type_name -> vmservice.NicFrontend
+	6,   // 105: vmservice.PortConfig.protocol:type_name -> vmservice.IpProtocol
+	98,  // 106: vmservice.ConsommeBackend.ports:type_name -> vmservice.PortConfig
+	102, // 107: vmservice.ConsommeBackend.add_dns_record:type_name -> vmservice.AddDnsRecordRequest
+	100, // 108: vmservice.ConsommeBackend.create_virtual_address:type_name -> vmservice.CreateVirtualAddressRequest
+	123, // 109: vmservice.VirtioFs.windows_options:type_name -> vmservice.VirtioFs.WindowsOptions
+	3,   // 110: vmservice.ModifyResourceRequest.type:type_name -> vmservice.ModifyType
+	107, // 111: vmservice.ModifyResourceRequest.processor:type_name -> vmservice.ModifyProcessorRequest
+	108, // 112: vmservice.ModifyResourceRequest.processor_config:type_name -> vmservice.ModifyProcessorConfigRequest
+	106, // 113: vmservice.ModifyResourceRequest.memory:type_name -> vmservice.ModifyMemoryRequest
+	93,  // 114: vmservice.ModifyResourceRequest.scsi_disk:type_name -> vmservice.SCSIDisk
+	94,  // 115: vmservice.ModifyResourceRequest.vpmem_disk:type_name -> vmservice.VPMEMDisk
+	95,  // 116: vmservice.ModifyResourceRequest.nic_config:type_name -> vmservice.NICConfig
+	103, // 117: vmservice.ModifyResourceRequest.windows_device:type_name -> vmservice.WindowsPCIDevice
+	109, // 118: vmservice.ModifyResourceRequest.hvsocket_listener:type_name -> vmservice.HVSocketListener
+	101, // 119: vmservice.ModifyResourceResponse.virtual_address:type_name -> vmservice.CreateVirtualAddressResponse
+	33,  // 120: vmservice.AddPcieDeviceRequest.device:type_name -> vmservice.PcieDeviceKind
+	33,  // 121: vmservice.AddVpciDeviceRequest.device:type_name -> vmservice.PcieDeviceKind
+	10,  // 122: vmservice.UEFI.InitialVariables.secure_boot_template:type_name -> vmservice.UEFI.InitialVariables.SecureBootTemplate
+	12,  // 123: vmservice.VMConfig.GuestPowerActions.shutdown:type_name -> vmservice.VMConfig.GuestPowerAction
+	12,  // 124: vmservice.VMConfig.GuestPowerActions.reset:type_name -> vmservice.VMConfig.GuestPowerAction
+	12,  // 125: vmservice.VMConfig.GuestPowerActions.crash:type_name -> vmservice.VMConfig.GuestPowerAction
+	12,  // 126: vmservice.VMConfig.GuestPowerActions.watchdog:type_name -> vmservice.VMConfig.GuestPowerAction
+	121, // 127: vmservice.SMBIOSConfig.BIOS.release:type_name -> vmservice.SMBIOSConfig.BIOS.Release
+	14,  // 128: vmservice.CapabilitiesVMResponse.SupportedResource.resource:type_name -> vmservice.CapabilitiesVMResponse.Resource
+	82,  // 129: vmservice.VM.CreateVM:input_type -> vmservice.CreateVMRequest
+	124, // 130: vmservice.VM.TeardownVM:input_type -> google.protobuf.Empty
+	124, // 131: vmservice.VM.PauseVM:input_type -> google.protobuf.Empty
+	124, // 132: vmservice.VM.ResumeVM:input_type -> google.protobuf.Empty
+	17,  // 133: vmservice.VM.ResizeRAM:input_type -> vmservice.ResizeRAMRequest
+	83,  // 134: vmservice.VM.SaveVM:input_type -> vmservice.SaveVMRequest
+	85,  // 135: vmservice.VM.RestoreVM:input_type -> vmservice.RestoreVMRequest
+	16,  // 136: vmservice.VM.ShutdownVM:input_type -> vmservice.ShutdownVMRequest
+	124, // 137: vmservice.VM.WaitVM:input_type -> google.protobuf.Empty
+	124, // 138: vmservice.VM.CapabilitiesVM:input_type -> google.protobuf.Empty
+	90,  // 139: vmservice.VM.PropertiesVM:input_type -> vmservice.PropertiesVMRequest
+	110, // 140: vmservice.VM.ModifyResource:input_type -> vmservice.ModifyResourceRequest
+	112, // 141: vmservice.VM.AddPcieDevice:input_type -> vmservice.AddPcieDeviceRequest
+	113, // 142: vmservice.VM.RemovePcieDevice:input_type -> vmservice.RemovePcieDeviceRequest
+	114, // 143: vmservice.VM.AddVpciDevice:input_type -> vmservice.AddVpciDeviceRequest
+	115, // 144: vmservice.VM.RemoveVpciDevice:input_type -> vmservice.RemoveVpciDeviceRequest
+	124, // 145: vmservice.VM.Quit:input_type -> google.protobuf.Empty
+	124, // 146: vmservice.VM.CreateVM:output_type -> google.protobuf.Empty
+	124, // 147: vmservice.VM.TeardownVM:output_type -> google.protobuf.Empty
+	124, // 148: vmservice.VM.PauseVM:output_type -> google.protobuf.Empty
+	124, // 149: vmservice.VM.ResumeVM:output_type -> google.protobuf.Empty
+	124, // 150: vmservice.VM.ResizeRAM:output_type -> google.protobuf.Empty
+	84,  // 151: vmservice.VM.SaveVM:output_type -> vmservice.SaveVMResponse
+	86,  // 152: vmservice.VM.RestoreVM:output_type -> vmservice.RestoreVMResponse
+	124, // 153: vmservice.VM.ShutdownVM:output_type -> google.protobuf.Empty
+	124, // 154: vmservice.VM.WaitVM:output_type -> google.protobuf.Empty
+	92,  // 155: vmservice.VM.CapabilitiesVM:output_type -> vmservice.CapabilitiesVMResponse
+	91,  // 156: vmservice.VM.PropertiesVM:output_type -> vmservice.PropertiesVMResponse
+	111, // 157: vmservice.VM.ModifyResource:output_type -> vmservice.ModifyResourceResponse
+	124, // 158: vmservice.VM.AddPcieDevice:output_type -> google.protobuf.Empty
+	124, // 159: vmservice.VM.RemovePcieDevice:output_type -> google.protobuf.Empty
+	124, // 160: vmservice.VM.AddVpciDevice:output_type -> google.protobuf.Empty
+	124, // 161: vmservice.VM.RemoveVpciDevice:output_type -> google.protobuf.Empty
+	124, // 162: vmservice.VM.Quit:output_type -> google.protobuf.Empty
+	146, // [146:163] is the sub-list for method output_type
+	129, // [129:146] is the sub-list for method input_type
+	129, // [129:129] is the sub-list for extension type_name
+	129, // [129:129] is the sub-list for extension extendee
+	0,   // [0:129] is the sub-list for field type_name
 }
 
 func init() { file_vmservice_proto_init() }
@@ -9493,12 +9568,12 @@ func file_vmservice_proto_init() {
 		(*ProcessorAarch64Config_MsiV2M)(nil),
 	}
 	file_vmservice_proto_msgTypes[14].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[16].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[17].OneofWrappers = []any{
 		(*PcieDeviceKind_Virtio)(nil),
 		(*PcieDeviceKind_Nvme)(nil),
 		(*PcieDeviceKind_Vfio)(nil),
 	}
-	file_vmservice_proto_msgTypes[17].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[18].OneofWrappers = []any{
 		(*VirtioDevice_Blk)(nil),
 		(*VirtioDevice_Net)(nil),
 		(*VirtioDevice_Rng)(nil),
@@ -9510,82 +9585,82 @@ func file_vmservice_proto_init() {
 		(*VirtioDevice_Pmem)(nil),
 		(*VirtioDevice_Mem)(nil),
 	}
-	file_vmservice_proto_msgTypes[20].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[21].OneofWrappers = []any{
 		(*PmemBackend_File)(nil),
 		(*PmemBackend_ResourceName)(nil),
 	}
-	file_vmservice_proto_msgTypes[23].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[24].OneofWrappers = []any{
 		(*SerialBackend_Relay)(nil),
 		(*SerialBackend_File)(nil),
 	}
-	file_vmservice_proto_msgTypes[26].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[27].OneofWrappers = []any{
 		(*DiskBackend_File)(nil),
 		(*DiskBackend_Memory)(nil),
 		(*DiskBackend_MemoryDiff)(nil),
 	}
-	file_vmservice_proto_msgTypes[29].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[30].OneofWrappers = []any{
 		(*FileDisk_Path)(nil),
 		(*FileDisk_ResourceName)(nil),
 	}
-	file_vmservice_proto_msgTypes[31].OneofWrappers = []any{}
 	file_vmservice_proto_msgTypes[32].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[33].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[33].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[34].OneofWrappers = []any{
 		(*NicBackend_Dio)(nil),
 		(*NicBackend_Tap)(nil),
 		(*NicBackend_Consomme)(nil),
 	}
-	file_vmservice_proto_msgTypes[35].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[36].OneofWrappers = []any{
 		(*VhostUserDevice_Blk)(nil),
 		(*VhostUserDevice_Fs)(nil),
 		(*VhostUserDevice_Other)(nil),
 	}
-	file_vmservice_proto_msgTypes[36].OneofWrappers = []any{}
 	file_vmservice_proto_msgTypes[37].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[41].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[44].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[46].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[38].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[42].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[45].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[47].OneofWrappers = []any{
 		(*VfioBarAddress_Host)(nil),
 		(*VfioBarAddress_Fixed)(nil),
 	}
-	file_vmservice_proto_msgTypes[48].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[50].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[54].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[55].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[49].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[51].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[55].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[56].OneofWrappers = []any{
 		(*PcieIommuConfig_Smmu)(nil),
 	}
-	file_vmservice_proto_msgTypes[56].OneofWrappers = []any{}
 	file_vmservice_proto_msgTypes[57].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[59].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[58].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[60].OneofWrappers = []any{
 		(*PcieAttachment_Device)(nil),
 		(*PcieAttachment_Switch)(nil),
 	}
-	file_vmservice_proto_msgTypes[60].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[61].OneofWrappers = []any{
 		(*VMConfig_DirectBoot)(nil),
 		(*VMConfig_Uefi)(nil),
 		(*VMConfig_Igvm)(nil),
 	}
-	file_vmservice_proto_msgTypes[68].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[74].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[78].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[69].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[75].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[79].OneofWrappers = []any{
 		(*NICConfig_LegacyPortId)(nil),
 		(*NICConfig_Dio)(nil),
 		(*NICConfig_Tap)(nil),
 		(*NICConfig_Consomme)(nil),
 	}
-	file_vmservice_proto_msgTypes[80].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[81].OneofWrappers = []any{
 		(*TapBackend_Name)(nil),
 		(*TapBackend_FdName)(nil),
 	}
-	file_vmservice_proto_msgTypes[82].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[83].OneofWrappers = []any{
 		(*ConsommeBackend_AddDnsRecord)(nil),
 		(*ConsommeBackend_CreateVirtualAddress)(nil),
 	}
-	file_vmservice_proto_msgTypes[87].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[92].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[88].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[93].OneofWrappers = []any{
 		(*HVSocketListener_ServiceId)(nil),
 		(*HVSocketListener_VsockPort)(nil),
 	}
-	file_vmservice_proto_msgTypes[93].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[94].OneofWrappers = []any{
 		(*ModifyResourceRequest_Processor)(nil),
 		(*ModifyResourceRequest_ProcessorConfig)(nil),
 		(*ModifyResourceRequest_Memory)(nil),
@@ -9595,20 +9670,20 @@ func file_vmservice_proto_init() {
 		(*ModifyResourceRequest_WindowsDevice)(nil),
 		(*ModifyResourceRequest_HvsocketListener)(nil),
 	}
-	file_vmservice_proto_msgTypes[94].OneofWrappers = []any{
+	file_vmservice_proto_msgTypes[95].OneofWrappers = []any{
 		(*ModifyResourceResponse_VirtualAddress)(nil),
 	}
-	file_vmservice_proto_msgTypes[99].OneofWrappers = []any{}
 	file_vmservice_proto_msgTypes[100].OneofWrappers = []any{}
-	file_vmservice_proto_msgTypes[102].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[101].OneofWrappers = []any{}
 	file_vmservice_proto_msgTypes[103].OneofWrappers = []any{}
+	file_vmservice_proto_msgTypes[104].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vmservice_proto_rawDesc), len(file_vmservice_proto_rawDesc)),
 			NumEnums:      16,
-			NumMessages:   107,
+			NumMessages:   108,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
