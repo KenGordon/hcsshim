@@ -6,6 +6,8 @@
 # Usage: deploy-shim.sh [initrd.img]
 #   default initrd: newest $LP_LOCAL_OUT/*/initrd.img (build-initrd.sh)
 #
+# Also copies the CRI test configs in cri/ to ~/$LP_REMOTE_DIR/cri.
+#
 # Remote layout, under ~/$LP_REMOTE_DIR/shim:
 #   containerd-shim-lcow-v2
 #   openvmm                   the patched OpenVMM (build-openvmm.sh), found by
@@ -13,7 +15,8 @@
 #   LinuxBootFiles/kernel     $LP_GUEST_KERNEL
 #   LinuxBootFiles/initrd.img
 # and ctrd/conf.d/lcow.toml, imported by containerd's config, with two CRI
-# runtime handlers:
+# runtime handlers, both using the lcow snapshotter (deploy-snapshotter.sh)
+# and passing io.microsoft.* pod and container annotations to the shim:
 #   lcow     upstream containerd's default "podsandbox" sandboxer: CRI runs a
 #            pause container, whose task brings up the UVM
 #   lcow-sb  the "shim" sandboxer: CRI drives the UVM through the shim's
@@ -55,6 +58,8 @@ lp_remote 'mkdir -p "$HOME/$1/shim/LinuxBootFiles"' "$LP_REMOTE_DIR"
 lp_remote 'd=$HOME/$1/shim; cat > "$d/.shim.tmp"; chmod 0755 "$d/.shim.tmp"; mv -f "$d/.shim.tmp" "$d/containerd-shim-lcow-v2"' \
     "$LP_REMOTE_DIR" < "$LP_LOCAL_OUT/bin/containerd-shim-lcow-v2"
 lp_remote 'cat > "$HOME/$1/shim/LinuxBootFiles/initrd.img"' "$LP_REMOTE_DIR" < "$initrd"
+# CRI test configs (README).
+COPYFILE_DISABLE=1 tar -C "$(dirname "${BASH_SOURCE[0]}")/cri" -cf - . | lp_remote 'mkdir -p "$HOME/$1/cri" && tar -C "$HOME/$1/cri" -xf -' "$LP_REMOTE_DIR"
 lp_remote '
 cd "$HOME/$1"
 d=$HOME/$1/shim
@@ -69,6 +74,9 @@ cat <<EOF
   runtime_type = "io.containerd.runhcs.v1"
   runtime_path = "$d/containerd-shim-lcow-v2"
   sandboxer = "$2"
+  snapshotter = "lcow"
+  pod_annotations = ["io.microsoft.*"]
+  container_annotations = ["io.microsoft.*"]
   [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.$1.options]
     Debug = true
     LogLevel = "debug"

@@ -4,12 +4,14 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"os"
 
 	"github.com/Microsoft/hcsshim/internal/logfields"
 	"github.com/Microsoft/hcsshim/internal/ot"
 
 	"github.com/containerd/containerd/api/runtime/task/v3"
+	"github.com/containerd/errdefs"
 	"github.com/containerd/errdefs/pkg/errgrpc"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -66,11 +68,23 @@ func (s *Service) Create(ctx context.Context, request *task.CreateTaskRequest) (
 		attribute.String(logfields.ParentCheckpoint, request.ParentCheckpoint))
 
 	if err := s.maybeStartImplicitSandbox(ctx, request); err != nil {
-		return nil, errgrpc.ToGRPC(err)
+		return nil, errgrpc.ToGRPC(createError(err))
 	}
 
 	r, e := s.createInternal(ctx, request)
-	return r, errgrpc.ToGRPC(e)
+	return r, errgrpc.ToGRPC(createError(e))
+}
+
+// createError keeps a Create failure from reaching containerd as
+// Unimplemented. containerd takes Unimplemented from task.Create to mean the
+// shim lacks the v3 task API and retries, and then cleans up, with the v2 API,
+// which this shim does not serve; the shim would never be shut down. A request
+// that needs an unimplemented feature fails as a failed precondition instead.
+func createError(err error) error {
+	if err == nil || !errdefs.IsNotImplemented(err) {
+		return err
+	}
+	return fmt.Errorf("%s: %w", err.Error(), errdefs.ErrFailedPrecondition)
 }
 
 // Start starts a previously created task.

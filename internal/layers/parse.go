@@ -53,7 +53,8 @@ func ParseLCOWLayers(rootfs []*types.Mount, layerFolders []string) (*LCOWLayers,
 	}
 
 	legacyLayer := func(scratchLayer string, parentLayers []string) *LCOWLayers {
-		// Each read-only layer should have a layer.vhd, and the scratch layer should have a sandbox.vhdx.
+		// Each read-only layer should have a layer.vhd, and the scratch layer should have
+		// the scratch disk (LCOWScratchFile).
 		roLayers := make([]*LCOWLayer, 0, len(parentLayers))
 		for _, parentLayer := range parentLayers {
 			roLayers = append(
@@ -65,7 +66,7 @@ func ParseLCOWLayers(rootfs []*types.Mount, layerFolders []string) (*LCOWLayers,
 		}
 		return &LCOWLayers{
 			Layers:         roLayers,
-			ScratchVHDPath: filepath.Join(scratchLayer, "sandbox.vhdx"),
+			ScratchVHDPath: filepath.Join(scratchLayer, LCOWScratchFile),
 		}
 	}
 	// Due to previous validation, we know that for a Linux container we either have LayerFolders, or

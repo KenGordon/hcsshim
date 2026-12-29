@@ -168,12 +168,18 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
   - Fixed on the way (all hosts): ShutdownSandbox after a failed CreateSandbox let the shim leak; it now exits.
   - Linux defaults: GCS time sync is disabled (OpenVMM has no Hyper-V time sync IC, so no `hyperv` PTP clock; GCS would exit). OpenVMM is found beside the shim binary.
   - Exit met for the UVM: `crictl runp` (host network, handler `lcow-sb`) boots the UVM through containerd 2.3.9 and the shim; `stopp`/`rmp` leave no OpenVMM process, state dir or shim socket. With handler `lcow` (`podsandbox`), the pause task boots the UVM and then fails on the overlayfs rootfs, as expected until M5.5; that failure also cleans up fully. Container create/start therefore moves to M5.5's exit, which needs layers in lcow format.
-- [ ] **M5.5 Layers from containerd ("lcow" snapshotter + differ for Linux hosts).**
-  - New `cmd/containerd-lcow-snapshotter` (proxy `snapshot` + `diff` plugins over one socket), ported from containerd's Windows-only `plugins/snapshots/lcow` and `plugins/diff/lcow`. Their logic is portable: the differ is `tar2ext4.Convert(..., ConvertWhiteout, AppendVhdFooter)`, already in hcsshim.
-  - Emit the existing `lcow-layer` mount, so `layers.ParseLCOWLayers` and the SCSI path stay shared.
-  - Scratch: a sparse raw (or dynamic VHD) ext4 image made with `mkfs.ext4` on the host. On Windows this needs a UVM to format a VHDX.
-  - Make the `layer.vhd`/`sandbox.vhdx` file names host-specific.
-  - Exit: `crictl pull` + `run` of an unmodified registry image.
+- [x] **M5.5 Layers from containerd ("lcow" snapshotter + differ for Linux hosts).** Done.
+  - New nested module `cmd/containerd-lcow-snapshotter`: one daemon serving containerd's snapshots and diff APIs as proxy plugins (`lcow` and `lcow-diff`) on one socket. Ported from containerd v2.3.7's Windows-only `plugins/snapshots/lcow` and `plugins/diff/lcow`. The differ writes `layer.vhd` with `tar2ext4` (whiteouts converted, VHD footer) and reads layer content from containerd over gRPC.
+  - Mounts are the existing `lcow-layer` mount, so `layers.ParseLCOWLayers`, the SCSI controller and the guest's overlay path are shared with Windows (D6).
+  - Scratch: a sparse fixed VHD, made by `mkfs.ext4` (lazy inode tables, no journal) on the host plus a VHD footer, so no UVM is needed to format it. Its name is host-specific (`layers.LCOWScratchFile`): `sandbox.vhd` on Linux, because OpenVMM chooses the disk format from the file extension and would parse `.vhdx` as VHDX.
+  - `deploy-snapshotter.sh` runs the daemon and registers both plugins; `deploy-shim.sh` sets `snapshotter = "lcow"` and passes `io.microsoft.*` pod and container annotations to the shim.
+  - The shim rewrites the host-file mounts that CRI adds on Linux hosts: `/dev/shm` becomes a guest tmpfs (as in containerd's default spec on Windows), and `/etc/hosts`, `/etc/hostname` and `/etc/resolv.conf` are dropped because the guest writes them for the pod.
+  - Fixed on the way (all hosts): a Create that needed an unimplemented feature returned `Unimplemented`, which containerd takes as a missing v3 task API. It then retried and cleaned up over v2 and leaked the shim and UVM. Create now reports it as `FailedPrecondition`.
+  - Exit met: on containerd 2.3.9, `crictl runp` (handler `lcow`, `cri/pod-nonet.json`) runs the pause container from the registry image in the UVM, and `create`/`start`/`logs`/`exec`/`stop`/`rm` of unmodified `busybox:1.37` work. The rootfs is the overlay of SCSI-attached `layer.vhd` and the scratch. `stopp`/`rmp` leave no OpenVMM, shim, state dir, socket or active snapshot.
+  - Limits until later milestones:
+    - Pods need `io.microsoft.cri.skip-pod-networking: "true"` until M5.6; GCS needs a network namespace otherwise.
+    - Containers need `supplemental_groups_policy: Strict` (D9).
+    - Host bind mounts fail (no Plan9 in OpenVMM; see Risks).
   - Later: upstream PR to containerd making the lcow snapshotter/differ build on Linux, then drop the proxy.
 - [ ] **M5.6 Networking.**
   - Sandbox network namespace and CNI on the host (bridge/ptp creating a tap), attached as a VMBus netvsp NIC via `ModifyResource` (verify the tap backend on Linux).
@@ -190,7 +196,7 @@ Then confidential (M3/M4.4), as a separate step: SNP/IGVM boot through vmservice
 **Risks:**
 - vmservice completeness or stability on MSHV at the pinned OpenVMM.
 - Hot-remove of SCSI disks.
-- No Plan9 equivalent for host bind mounts. virtiofs may be an option; deferred.
+- No Plan9 equivalent for host bind mounts: they fail with `FailedPrecondition` (M5.5). virtiofs may be an option; deferred.
 - Per-process vsock stdio listeners.
 - Socket path length.
 - Stats without vmmem.
@@ -211,9 +217,10 @@ Snapshotter, image-preparation pipeline, VM snapshot/restore, live migration, pr
 | D3 | Guest kernel | Interim: Azure Linux 3.0 `kernel` (M2.3). For SNP: the C-ACI kernel; needs IGVM/UEFI path. | M3.2 |
 | D4 | Where the Linux host code lives (new `internal/` packages in hcsshim vs separate module) | Upstream maintainer feedback | Before M4 PRs |
 | D5 | Shim identity on Linux hosts: same `containerd-shim-lcow-v2` service built for Linux (tag such as `linux && lcow`, despite `lcow` meaning Windows-host today) vs a new tag/binary name | **Provisional (M5.3):** shared LCOW files are tagged `(windows && lcow) || linux`, so on Linux they build without a tag (Linux hosts only run LCOW) and `lcow` keeps meaning the Windows-host flavour. Upstream maintainers to confirm; controllers stay shared either way | Before M5.4 PR |
-| D6 | Layer format from containerd on Linux hosts | **Proposed: lcow format** (tar2ext4 ext4 `layer.vhd`, ext4 scratch), on non-confidential grounds: the shim's `lcow-layer` mount parsing, the SCSI controller and the guest's layer mount and overlay path are reused unchanged; `tar2ext4` is already in hcsshim; and the guest needs nothing new (ext4 is built into the kernel). The upstream erofs snapshotter (Kata uses it) could avoid writing a snapshotter, but needs guest work: `CONFIG_EROFS_FS` is only a module in the Azure Linux kernel and the initrd ships no modules, plus a new mount type through the shim and GCS. Evaluate erofs as an alternative in M5.5 if the ported snapshotter proves costly. Confidential implications are out of scope here. | M5.5 |
+| D6 | Layer format from containerd on Linux hosts | **Chosen (M5.5): lcow format** (tar2ext4 ext4 `layer.vhd`, ext4 scratch), on non-confidential grounds: the shim's `lcow-layer` mount parsing, the SCSI controller and the guest's layer mount and overlay path are reused unchanged; `tar2ext4` is already in hcsshim; and the guest needs nothing new (ext4 is built into the kernel). The upstream erofs snapshotter (Kata uses it) could avoid writing a snapshotter, but needs guest work: `CONFIG_EROFS_FS` is only a module in the Azure Linux kernel and the initrd ships no modules, plus a new mount type through the shim and GCS. The ported snapshotter worked without guest changes; erofs stays an alternative. Confidential implications are out of scope here. | M5.5 |
 | D7 | VM config path | **Proposed:** translate the existing `hcsschema.ComputeSystem` from `builder/vm/lcow` into an OpenVMM vmservice request (one meaning for annotations and options) vs a native OpenVMM builder | M5.3 |
 | D8 | Which containerd sandboxer drives the shim on Linux hosts | **Chosen: upstream `podsandbox` (default)** for pods with containers: CRI runs a real pause container (from the pause image, through the snapshotter), as the Windows deployment's own sandboxer and C-ACI do, and its task brings up the UVM. The `shim` sandboxer works for the UVM alone but runs no pause container, so the shim would have to build the guest sandbox container itself. The Windows deployment's sandboxer is not upstream. | M5.4 |
+| D9 | CRI reads the image rootfs on the host | containerd's CRI temp-mounts the container rootfs on the host for `WithAdditionalGIDs` (default `Merge` supplemental-groups policy), `WithUser` (a user from the image or the pod) and image volumes. On Windows hosts it skips these for LCOW because the spec has a `Windows` section, which containerd adds only when it runs on Windows. On a Linux host the `lcow-layer` mount fails (`ENODEV`). **Interim:** test containers use `supplemental_groups_policy: Strict` and no user. **Options:** an upstream containerd change that applies its LCOW handling for runtimes whose snapshotter returns `lcow-layer` mounts (preferred; the guest already resolves `Username`), or host-mountable layer mounts. | M5.7 |
 
 ## References
 

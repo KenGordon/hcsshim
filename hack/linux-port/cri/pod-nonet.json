@@ -1,0 +1,4 @@
+{"metadata":{"name":"lcow-nonet","namespace":"default","uid":"lcow-nonet-uid","attempt":1},
+ "annotations":{"io.microsoft.cri.skip-pod-networking":"true"},
+ "linux":{"security_context":{"namespace_options":{"network":2}}},
+ "log_directory":"/tmp/lcow-pod-logs"}

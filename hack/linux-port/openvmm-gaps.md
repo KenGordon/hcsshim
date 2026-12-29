@@ -32,3 +32,14 @@ Azure Linux 3.0 L1). Each lists the workaround the port uses today.
    `-disable-time-sync`. Ask: offer the time sync IC from the VM service.
 5. **`virt_mshv: dropping sint message … ObjectInUse` warnings** during VMBus
    channel offers on MSHV. Channels work. Cause unknown.
+6. **The VM service ignores `SCSIDisk.type` and picks the disk format from
+   the file extension** (`openvmm_helpers::disk::open_disk_type`): `.vhd` is
+   a fixed VHD1, `.vhdx` goes to the VHDX parser, anything else is raw. An
+   ext4 scratch named `sandbox.vhdx`, as on Windows, fails with "VHDX file is
+   corrupt: invalid file identifier signature". Workaround: on Linux hosts
+   the scratch is `sandbox.vhd`, a fixed VHD (`layers.LCOWScratchFile`).
+   Ask: honour the requested type.
+7. **No Plan9 shares in the VM service.** LCOW serves host directory bind
+   mounts over Plan9, so on Linux hosts they fail (the shim reports
+   `FailedPrecondition`). OpenVMM has virtio-fs; using it needs the guest
+   and GCS mount path to change. Not needed for the M5 exit tests.

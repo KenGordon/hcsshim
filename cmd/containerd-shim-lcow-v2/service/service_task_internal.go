@@ -113,6 +113,7 @@ func (s *Service) createInternal(ctx context.Context, request *task.CreateTaskRe
 		return nil, fmt.Errorf("failed to decode config.json: %w", err)
 	}
 	_ = f.Close()
+	rewriteCRIHostMounts(ctx, &spec)
 
 	// Determine the sandbox type and ID.
 	// Sandbox type can be "sandbox" or "container".
