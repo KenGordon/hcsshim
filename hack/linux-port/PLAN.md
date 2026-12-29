@@ -103,9 +103,92 @@ Can start in parallel with M1 (artifact build and inventory need no OpenVMM runn
 - [ ] M4.3 Linux `uvm`-equivalent: create/start/stop UVM, vsock bridge, add SCSI/virtio-blk layers, send the **unchanged** security policy and fragments to GCS.
 - [ ] M4.4 Policy conformance: run identical CCE policy inputs/fragments through Windows-hosted and Linux-hosted guests and compare allow/deny decisions; add as tests.
 
-### M5 — Container lifecycle and containerd
-- [ ] M5.1 Run a C-ACI-style container from pre-prepared layer disks (no snapshotter) end-to-end via a test harness.
-- [ ] M5.2 Linux containerd shim (Sandbox + Task APIs, modelled on `cmd/containerd-shim-lcow-v2` structure) and create/start/exec/kill/delete/cleanup tests.
+### M5 — containerd integration (non-confidential first)
+
+Goal: `crictl`/`ctr` on the Linux L1 runs a Linux container inside an hcsshim UVM under OpenVMM/MSHV, driven by **unmodified upstream containerd**. Confidential requirements are ignored for now: no SNP or IGVM, no security policy, and choices here are made on non-confidential grounds only (reuse, guest changes, time to a working pod). Confidential mode is a later, separate step that will revisit them.
+
+**Starting point:**
+- hcsshim already depends on `containerd/v2 v2.3.7` (`go.mod`).
+- `cmd/containerd-shim-lcow-v2` is a sandbox-API-first shim (sandbox v1 + task v3 over ttrpc).
+- Its controllers (`internal/controller/{pod,linuxcontainer,process,device/scsi,...}`) reach the VM and guest through small interfaces. For example, `scsi.VMSCSIOps.AddSCSIDisk(ctx, hcsschema.Attachment, controller, lun)` takes plain schema data.
+- Only the backends are Windows-specific: `internal/vm/vmmanager` (HCS), `internal/vm/guestmanager` (`internal/gcs`), HNS networking, Plan9/VSMB/vPCI, and vmmem stats.
+- Everything is tagged `windows && lcow` today.
+
+**containerd versions:**
+- 2.3.x is the LTS (2.3.0 on 2026-04-30; supported ≥2 years; matches `go.mod`) and is the primary target.
+- 2.4.x (2.4.0 on 2026-09-16; non-LTS, may drop deprecated features) is the secondary target.
+- Use pinned upstream static release tarballs (sha256 in `common.sh`). No fork. Anything containerd lacks becomes a proxy plugin or an upstream PR.
+- Relevant facts:
+  - CRI's `sandboxer = "shim"` mode drives the shim's Sandbox API.
+  - `proxy_plugins` support `snapshot`, `content` and `diff`.
+  - The erofs snapshotter gained dm-verity in 2.3.
+  - Kata runtime-rs already passes erofs layers to its guest as block devices.
+
+**Target shape:**
+
+```
+crictl / ctr ──CRI/API──> containerd 2.3/2.4 (private instance)
+                              │ ttrpc (sandbox v1, task v3)
+                              ▼
+                containerd-shim-lcow-v2 (linux build)
+      shared: pod / linuxcontainer / process / scsi controllers
+      new:    vm backend  ── ttrpc vmservice ──> openvmm (per sandbox, MSHV)
+      ported: guest backend (internal/gcs) ── hybrid vsock Unix sockets ──> GCS in UVM
+      layers: "lcow" proxy snapshotter+differ (tar2ext4 layer.vhd, ext4 scratch)
+              → mount type lcow-layer → SCSI hot-add → GCS overlay (unchanged)
+```
+
+Sub-milestones. Each has an exit test run on the L1 from the Mac.
+
+- [ ] **M5.0 Private containerd on the L1.**
+  - A `hack/linux-port/containerd.sh {fetch,start,stop}` script pushes pinned 2.3.x / 2.4.x binaries and runs containerd with its own `--config`, root, state and socket under `~/$LP_REMOTE_DIR/containerd`. It never touches a system containerd or `/etc`.
+  - Use short paths (hybrid vsock socket names are about 100 chars; Unix limit 108).
+  - Exit: `ctr version`, `ctr image pull` of a small image, `ctr run` with host `runc` (moby-runc) as a control.
+- [ ] **M5.1 OpenVMM management API spike (gates M5.3).**
+  - Run the pinned OpenVMM with its ttrpc `vmservice` (`openvmm_ttrpc_vmservice`: `CreateVM`, `ResumeVM`, `ModifyResource` with `SCSIDisk`/`NICConfig`, teardown) on MSHV.
+  - Boot our initrd (`startup_2056.sh`, `--hv`, hybrid vsock).
+  - Hot-add a raw ext4 disk and a fixed VHD while running; check `/dev/sdX` via a STAGE/`run` line on 2056.
+  - If anything is missing on MSHV or at the pinned revision, file an OpenVMM issue/PR and record it. Pre-attaching all disks at boot is only a temporary workaround. This replaces the REPL, which hcsshim must not drive (M4.2).
+- [ ] **M5.2 Portable host bridge (= M4.1).**
+  - Make `internal/gcs` and `internal/cow` build on Linux: replace the four `windows.Errno` uses, and accept a `net.Conn` from the Unix listener instead of an hvsock listener.
+  - Process stdio: GCS dials host vsock ports per process, so the host side listens on `<prefix>_<port GUID>` sockets.
+  - Exit: replace `gcsprobe` with a small harness on `internal/gcs.GuestConnection` that negotiates, mounts a hot-added layer disk via `ModifySettings`, creates a container from a pre-made `layer.vhd`, runs `echo hello`, and collects stdout and the exit code. This is the old M5.1 "pre-prepared layers, no snapshotter".
+- [ ] **M5.3 Linux VM backend.**
+  - New Linux implementation of the granular `vmmanager` interfaces the controllers use: `LifetimeManager`, `SCSIManager`, `VMSocketManager` (hybrid vsock listeners), and a subset of `ResourceManager`, over the vmservice client.
+  - Plan9, VSMB, VPMem, vPCI and named pipes report "not supported" at first.
+  - VM config: translate the `hcsschema.ComputeSystem` that `internal/builder/vm/lcow` already produces into an OpenVMM `CreateVM` request (D7), so sandbox options and annotations keep one meaning.
+- [ ] **M5.4 Shim on Linux.**
+  - Build `containerd-shim-lcow-v2` for Linux (D5): port `internal/shim` bootstrap to Unix sockets; split `controller/vm` so HCS and vmmem code is Windows-only; stub stats, migration and HNS.
+  - Configure containerd with a runtime handler (for example `uvm`) using `runtime_type`/`runtime_path` for the shim and `sandboxer = "shim"`.
+  - Exit: `crictl runp` boots a UVM; `crictl create/start/exec/stop/rm` on a pre-made layer (via `lcow-layer` mount options in a test harness or annotations); `crictl stopp/rmp` tears down with no leaked OpenVMM processes or sockets.
+  - Also check whether plain `ctr run --runtime` works without the sandbox API; that is optional.
+- [ ] **M5.5 Layers from containerd ("lcow" snapshotter + differ for Linux hosts).**
+  - New `cmd/containerd-lcow-snapshotter` (proxy `snapshot` + `diff` plugins over one socket), ported from containerd's Windows-only `plugins/snapshots/lcow` and `plugins/diff/lcow`. Their logic is portable: the differ is `tar2ext4.Convert(..., ConvertWhiteout, AppendVhdFooter)`, already in hcsshim.
+  - Emit the existing `lcow-layer` mount, so `layers.ParseLCOWLayers` and the SCSI path stay shared.
+  - Scratch: a sparse raw (or dynamic VHD) ext4 image made with `mkfs.ext4` on the host. On Windows this needs a UVM to format a VHDX.
+  - Make the `layer.vhd`/`sandbox.vhdx` file names host-specific.
+  - Exit: `crictl pull` + `run` of an unmodified registry image.
+  - Later: upstream PR to containerd making the lcow snapshotter/differ build on Linux, then drop the proxy.
+- [ ] **M5.6 Networking.**
+  - Sandbox network namespace and CNI on the host (bridge/ptp creating a tap), attached as a VMBus netvsp NIC via `ModifyResource` (verify the tap backend on Linux).
+  - The guest's `hv_netvsc` path and GCS network handling stay unchanged.
+  - Exit: the pod gets an IP and can reach the host.
+  - Until then, pods run with loopback only.
+- [ ] **M5.7 Conformance.**
+  - A `critest` subset for the runtime handler, and containerd's own CRI integration tests where they apply.
+  - Run the same workload under Windows LCOW for comparison (M2.7).
+  - Run every M5 exit test against both 2.3.x and 2.4.x.
+
+Then confidential (M3/M4.4), as a separate step: SNP/IGVM boot through vmservice, `SecurityPolicy` in the sandbox options, and layer integrity. Re-examine the M5 choices (D6 layer format included) against the CCE policy requirements at that point.
+
+**Risks:**
+- vmservice completeness or stability on MSHV at the pinned OpenVMM.
+- Hot-remove of SCSI disks.
+- No Plan9 equivalent for host bind mounts. virtiofs may be an option; deferred.
+- Per-process vsock stdio listeners.
+- Socket path length.
+- Stats without vmmem.
+- The lcow-v2 shim is still evolving upstream; rebase often.
 
 ### M6 — Upstream convergence
 - [ ] Linux CI jobs, small reviewable PRs to `microsoft/hcsshim`, cross-platform policy conformance in CI.
@@ -121,6 +204,9 @@ Snapshotter, image-preparation pipeline, VM snapshot/restore, live migration, pr
 | D2 | hvsocket (VMBus) vs virtio-vsock | **Decided: hvsocket** via OpenVMM `--vmbus-vsock-path` (hybrid vsock to Unix sockets). The guest is unchanged and the bridge handshake works (M2.5). Revisit only if a Cloud Hypervisor backend is needed. | Done |
 | D3 | Guest kernel | Interim: Azure Linux 3.0 `kernel` (M2.3). For SNP: the C-ACI kernel; needs IGVM/UEFI path. | M3.2 |
 | D4 | Where the Linux host code lives (new `internal/` packages in hcsshim vs separate module) | Upstream maintainer feedback | Before M4 PRs |
+| D5 | Shim identity on Linux hosts: same `containerd-shim-lcow-v2` service built for Linux (tag such as `linux && lcow`, despite `lcow` meaning Windows-host today) vs a new tag/binary name | Upstream maintainers; keep controllers shared either way | Before M5.4 PR |
+| D6 | Layer format from containerd on Linux hosts | **Proposed: lcow format** (tar2ext4 ext4 `layer.vhd`, ext4 scratch), on non-confidential grounds: the shim's `lcow-layer` mount parsing, the SCSI controller and the guest's layer mount and overlay path are reused unchanged; `tar2ext4` is already in hcsshim; and the guest needs nothing new (ext4 is built into the kernel). The upstream erofs snapshotter (Kata uses it) could avoid writing a snapshotter, but needs guest work: `CONFIG_EROFS_FS` is only a module in the Azure Linux kernel and the initrd ships no modules, plus a new mount type through the shim and GCS. Evaluate erofs as an alternative in M5.5 if the ported snapshotter proves costly. Confidential implications are out of scope here. | M5.5 |
+| D7 | VM config path | **Proposed:** translate the existing `hcsschema.ComputeSystem` from `builder/vm/lcow` into an OpenVMM vmservice request (one meaning for annotations and options) vs a native OpenVMM builder | M5.3 |
 
 ## References
 
@@ -129,5 +215,5 @@ Snapshotter, image-preparation pipeline, VM snapshot/restore, live migration, pr
 ## Immediate next actions
 
 1. (Owner, `uvmtester`) M1.2 100-boot option.
-2. Serve log port 109 and entropy port 1 so the normal `-e 1 /bin/vsockexec -e 109` init arguments work. Then go beyond negotiation: send a ModifySettings or Create container request over the bridge (M4.1 groundwork: make `internal/gcs` build on Linux; `internal/cow` and `windows.Errno` in `bridge.go` are the blockers).
+2. M5.0 (private containerd) and M5.1 (OpenVMM vmservice spike) can start in parallel; M5.2 next. Go beyond negotiation: send a ModifySettings or Create container request over the bridge (M4.1 groundwork: make `internal/gcs` build on Linux; `internal/cow` and `windows.Errno` in `bridge.go` are the blockers).
 3. Feed missing features into uvmtester's `missing-for-hcsshim.md` as they are found.
