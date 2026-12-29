@@ -36,6 +36,10 @@
 #                     (--rpc path=...,transport=ttrpc) and have gcsprobe create,
 #                     resume and tear down the VM through it, as hcsshim will.
 #                     Needs LP_GCS_PROBE=1; ignores LP_OPENVMM_ARGS and serial.
+#                     vmmanager: like vmservice, but through the shim's own
+#                     code: gcsprobe -vmmanager builds an HCS document and
+#                     boots it with internal/vm/vmmanager (which starts
+#                     OpenVMM) and internal/vm/guestmanager.
 #   LP_SCSI_TEST      1 to hot-add and remove test disks after the cold start
 #                     (vmservice only)
 #   LP_CONTAINER_TEST OCI image archive on the remote host (relative paths are
@@ -99,13 +103,13 @@ esac
 probe=${LP_GCS_PROBE:-1}
 api=${LP_VM_API:-cli}
 case "$api" in
-cli | vmservice) ;;
-*) echo "error: LP_VM_API must be cli or vmservice" >&2; exit 1 ;;
+cli | vmservice | vmmanager) ;;
+*) echo "error: LP_VM_API must be cli, vmservice or vmmanager" >&2; exit 1 ;;
 esac
-[[ "$api" == cli || "$probe" == 1 ]] || { echo "error: LP_VM_API=vmservice needs LP_GCS_PROBE=1" >&2; exit 1; }
+[[ "$api" == cli || "$probe" == 1 ]] || { echo "error: LP_VM_API=$api needs LP_GCS_PROBE=1" >&2; exit 1; }
 scsi_test=${LP_SCSI_TEST:-0}
 container_test=${LP_CONTAINER_TEST:-}
-[[ -z "$container_test" || "$api" == vmservice ]] || { echo "error: LP_CONTAINER_TEST needs LP_VM_API=vmservice" >&2; exit 1; }
+[[ -z "$container_test" || "$api" != cli ]] || { echo "error: LP_CONTAINER_TEST needs LP_VM_API=vmservice or vmmanager" >&2; exit 1; }
 
 run=$(date -u +%Y%m%dT%H%M%SZ)
 dest="$LP_LOCAL_OUT/boot/$run"
@@ -165,6 +169,22 @@ echo "kernel: $kernel sha256=$(sha256sum "$kernel" | cut -d" " -f1)" > run-info.
 echo "openvmm: $vmm sha256=$(sha256sum "$vmm" | cut -d" " -f1)" >> run-info.txt
 echo "cmdline: $cmdline" >> run-info.txt
 probe_args=(-vsock-path "$dir/vsock" -timeout "${seconds}s" -entropy-port 1 -log-port 2056 -log-port 2058 -log-port 109 -log-dir "$dir")
+if [[ $api == vmmanager ]]; then
+    echo "vm-api: vmmanager" >> run-info.txt
+    start=$(date +%s)
+    image_flag=()
+    [[ -n $image ]] && image_flag=(-container-test "$image") && echo "container-test: $image" >> run-info.txt
+    sudo -n timeout -k 5 "$((seconds * 2 + 30))" "$HOME/$1/boot/bin/gcsprobe" -vmmanager -openvmm "$vmm" \
+        -timeout "${seconds}s" -hold "${seconds}s" -entropy-port 1 -log-port 2056 -log-port 2058 -log-port 109 -log-dir "$dir" \
+        -kernel "$kernel" -initrd "$dir/initrd.img" -cmdline "$cmdline" -cpus "$cpus" -memory-mb "$mem" \
+        "${image_flag[@]}" > probe.log 2>&1 || true
+    echo "elapsed: $(( $(date +%s) - start ))s" >> run-info.txt
+    sudo -n chown -R "$(id -u):$(id -g)" "$dir"
+    echo "gcsprobe: $(grep -E "PASS|FAIL" probe.log | tail -1)" >> run-info.txt
+    echo "gcsprobe-$(grep -m1 -o "stages: .*" probe.log || echo "stages: none")" >> run-info.txt
+    : > serial.log
+    exit 0
+fi
 if [[ $api == vmservice ]]; then
     echo "vm-api: vmservice" >> run-info.txt
     start=$(date +%s)

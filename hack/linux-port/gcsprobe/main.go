@@ -7,7 +7,9 @@
 // init's -e option, and vsockexec text streams such as boot progress on 2056.
 // With -vmservice it creates the VM through OpenVMM's ttrpc VM service
 // (vm.go), and can hot-plug test disks (-scsi-test) or run a container from an
-// OCI image archive (-container-test, container.go).
+// OCI image archive (-container-test, container.go). With -vmmanager it boots
+// and runs the container through the shim's vmmanager and guestmanager
+// instead (manager.go).
 //
 // It is a bring-up tool, not the host implementation.
 package main
@@ -107,9 +109,20 @@ func probeMain() {
 	flag.UintVar(&vo.cpus, "cpus", 2, "guest processors (with -vmservice)")
 	flag.Uint64Var(&vo.memoryMB, "memory-mb", 1024, "guest memory (with -vmservice)")
 	flag.BoolVar(&vo.scsiTest, "scsi-test", false, "after the cold start, hot-add and remove test disks and check the guest sees them (with -vmservice; needs -log-port 2056)")
-	image := flag.String("container-test", "", "after the cold start, run a container from this OCI image archive (ctr images export) and check its output (with -vmservice)")
+	image := flag.String("container-test", "", "after the cold start, run a container from this OCI image archive (ctr images export) and check its output (with -vmservice or -vmmanager)")
+	useManager := flag.Bool("vmmanager", false, "boot through the shim's vmmanager (which runs OpenVMM itself) and guestmanager instead of the raw VM service; -vsock-path and -vmservice are not used")
+	openvmmPath := flag.String("openvmm", "openvmm", "OpenVMM binary (with -vmmanager)")
 	flag.Parse()
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
+	if *useManager {
+		if err := managerMain(vo, *openvmmPath, *logDir, logPorts, uint32(*entropyPort), *image, *timeout, *hold); err != nil {
+			log.Printf("FAIL: %v", err)
+			exitCode = 1
+			return
+		}
+		log.Printf("PASS")
+		return
+	}
 	if *prefix == "" {
 		log.Fatal("-vsock-path is required")
 	}
@@ -148,7 +161,7 @@ func probeMain() {
 		}
 		if *image != "" {
 			tests = append(tests, func(gc *gcs.GuestConnection) error {
-				return vm.containerTest(context.Background(), gc, *image, vo.workDir, *timeout)
+				return containerTest(context.Background(), probeHost{gc, vm}, *image, vo.workDir, *timeout)
 			})
 		}
 	} else if vo.scsiTest || *image != "" {

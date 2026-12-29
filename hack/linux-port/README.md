@@ -48,6 +48,15 @@ The script also streams the guest kernel log (`/dev/kmsg`) to vsock port 2058, a
 
 `LP_VM_API=vmservice` starts OpenVMM as a ttrpc VM service (`--rpc path=<run>/vm.sock,transport=ttrpc`) instead of passing the VM configuration on the command line. `gcsprobe -vmservice` then creates, resumes and tears down the VM through `internal/openvmm/vmservice`, the Go client generated from OpenVMM's `vmservice.proto`. This is the management interface hcsshim will use; the CLI and REPL are for exploration only. With `LP_SCSI_TEST=1` the probe also hot-adds an lcow-format `layer.vhd` (made with `tar2ext4`) and a raw ext4 scratch disk, waits for the guest to report each with its marker file, then removes them. Gaps found in OpenVMM are listed in [openvmm-gaps.md](openvmm-gaps.md).
 
+### Through the shim's VM manager
+
+`LP_VM_API=vmmanager` runs `gcsprobe -vmmanager`, which boots the VM with the
+shim's own code: an HCS document like the one `internal/builder/vm/lcow`
+produces is handed to `internal/vm/vmmanager`, which on Linux starts OpenVMM
+(`internal/openvmm`) and translates the document, and `internal/vm/guestmanager`
+makes the GCS connection. `LP_CONTAINER_TEST` then runs through the managers.
+Needs the patched OpenVMM.
+
 ### Patched OpenVMM
 
 The port needs VM service features the pinned OpenVMM lacks (at present, SCSI

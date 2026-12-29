@@ -1,4 +1,4 @@
-//go:build windows && (lcow || wcow)
+//go:build (windows && (lcow || wcow)) || linux
 
 package guestmanager
 
@@ -13,7 +13,6 @@ import (
 	"github.com/Microsoft/hcsshim/internal/logfields"
 	"github.com/Microsoft/hcsshim/internal/vm/vmmanager"
 
-	"github.com/Microsoft/go-winio"
 	"github.com/Microsoft/go-winio/pkg/guid"
 	"github.com/sirupsen/logrus"
 )
@@ -29,6 +28,8 @@ type uvm interface {
 	Wait(ctx context.Context) error
 	// ExitError returns the error that caused the VM to exit, if any.
 	ExitError() error
+	// ListenHvsock listens for guest hvsocket connections to serviceID.
+	ListenHvsock(serviceID guid.GUID) (net.Listener, error)
 }
 
 // Guest manages the GCS connection and guest-side operations for a utility VM.
@@ -85,10 +86,7 @@ func (gm *Guest) PrepareConnection(GCSServiceID guid.GUID) error {
 		return nil
 	}
 
-	l, err := winio.ListenHvsock(&winio.HvsockAddr{
-		VMID:      gm.uvm.RuntimeID(),
-		ServiceID: GCSServiceID,
-	})
+	l, err := gm.uvm.ListenHvsock(GCSServiceID)
 	if err != nil {
 		return fmt.Errorf("failed to listen for guest connection: %w", err)
 	}
@@ -124,9 +122,11 @@ func (gm *Guest) CreateConnection(ctx context.Context, coldStart bool, opts ...C
 
 	// Create the default base configuration
 	gcc := &gcs.GuestConnectionConfig{
-		Conn:     conn,
-		Log:      gm.log, // Ensure gm has a logger field
-		IoListen: gcs.HvsockIoListen(gm.uvm.RuntimeID()),
+		Conn: conn,
+		Log:  gm.log, // Ensure gm has a logger field
+		IoListen: func(port uint32) (net.Listener, error) {
+			return gm.uvm.ListenHvsock(gcs.VsockServiceID(port))
+		},
 	}
 
 	// Apply all passed options.

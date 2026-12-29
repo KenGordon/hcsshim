@@ -11,12 +11,12 @@ import (
 	"github.com/Microsoft/hcsshim/internal/builder/vm/lcow"
 	"github.com/Microsoft/hcsshim/internal/controller/device/plan9"
 	"github.com/Microsoft/hcsshim/internal/controller/network"
+	"github.com/Microsoft/hcsshim/internal/gcs"
 	hcsschema "github.com/Microsoft/hcsshim/internal/hcs/schema2"
 	"github.com/Microsoft/hcsshim/internal/protocol/guestresource"
 	"github.com/Microsoft/hcsshim/internal/vm/vmmanager"
 	"github.com/Microsoft/hcsshim/internal/vm/vmutils"
 
-	"github.com/Microsoft/go-winio"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -137,10 +137,7 @@ func (c *Controller) Plan9Controller() *plan9.Controller {
 // random data to the Linux init process when it connects.
 func (c *Controller) setupEntropyListener(ctx context.Context, group *errgroup.Group) error {
 	// The Linux guest will connect to this port during init to receive entropy.
-	entropyConn, err := winio.ListenHvsock(&winio.HvsockAddr{
-		VMID:      c.uvm.RuntimeID(),
-		ServiceID: winio.VsockServiceID(vmutils.LinuxEntropyVsockPort),
-	})
+	entropyConn, err := c.uvm.ListenHvsock(gcs.VsockServiceID(vmutils.LinuxEntropyVsockPort))
 	if err != nil {
 		return fmt.Errorf("failed to listen on hvSocket for entropy: %w", err)
 	}
@@ -183,10 +180,7 @@ func (c *Controller) setupLoggingListener(ctx context.Context, group *errgroup.G
 	done := c.logOutputDone
 
 	// The GCS will connect to this port to stream log output.
-	logConn, err := winio.ListenHvsock(&winio.HvsockAddr{
-		VMID:      c.uvm.RuntimeID(),
-		ServiceID: winio.VsockServiceID(vmutils.LinuxLogVsockPort),
-	})
+	logConn, err := c.uvm.ListenHvsock(gcs.VsockServiceID(vmutils.LinuxLogVsockPort))
 	if err != nil {
 		close(done)
 		return fmt.Errorf("failed to listen on hvSocket for logs: %w", err)

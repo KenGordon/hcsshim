@@ -1,5 +1,3 @@
-//go:build windows
-
 package cmd
 
 import (
@@ -18,7 +16,6 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
-	"golang.org/x/sys/windows"
 )
 
 var errIOTimeOut = errors.New("timed out waiting for stdio relay")
@@ -97,15 +94,6 @@ func (err *ExitError) Error() string {
 type lcowProcessParameters struct {
 	hcsschema.ProcessParameters
 	OCIProcess *specs.Process `json:"OciProcess,omitempty"`
-}
-
-// escapeArgs makes a Windows-style escaped command line from a set of arguments.
-func escapeArgs(args []string) string {
-	escapedArgs := make([]string, len(args))
-	for i, a := range args {
-		escapedArgs[i] = windows.EscapeArg(a)
-	}
-	return strings.Join(escapedArgs, " ")
 }
 
 // Command makes a Cmd for a given command and arguments.

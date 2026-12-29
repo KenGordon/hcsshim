@@ -27,6 +27,55 @@ import (
 
 const containerMarker = "hello from lcow"
 
+// lcowHost is what containerTest needs from the host: hot-adding SCSI disks
+// on controller 0, and the guest requests of guestmanager.Guest (which
+// implements them directly).
+type lcowHost interface {
+	addSCSIDisk(ctx context.Context, lun uint32, path string, readOnly bool) error
+	removeSCSIDisk(ctx context.Context, lun uint32) error
+	AddMappedVirtualDisk(ctx context.Context, settings guestresource.LCOWMappedVirtualDisk) error
+	RemoveMappedVirtualDisk(ctx context.Context, settings guestresource.LCOWMappedVirtualDisk) error
+	AddCombinedLayers(ctx context.Context, settings guestresource.LCOWCombinedLayers) error
+	RemoveCombinedLayers(ctx context.Context, settings guestresource.LCOWCombinedLayers) error
+	CreateContainer(ctx context.Context, cid string, config interface{}) (*gcs.Container, error)
+	DeleteContainerState(ctx context.Context, cid string) error
+}
+
+// probeHost implements lcowHost with the VM service client and a bare
+// guest connection.
+type probeHost struct {
+	*gcs.GuestConnection
+	vm *vmClient
+}
+
+func (h probeHost) addSCSIDisk(ctx context.Context, lun uint32, path string, ro bool) error {
+	return h.vm.scsi(ctx, vmservice.ModifyType_ADD, lun, path, ro)
+}
+
+func (h probeHost) removeSCSIDisk(ctx context.Context, lun uint32) error {
+	return h.vm.scsi(ctx, vmservice.ModifyType_REMOVE, lun, "", false)
+}
+
+func (h probeHost) modify(ctx context.Context, rt guestrequest.RequestType, resource guestrequest.ResourceType, settings interface{}) error {
+	return h.Modify(ctx, &guestrequest.ModificationRequest{ResourceType: resource, RequestType: rt, Settings: settings})
+}
+
+func (h probeHost) AddMappedVirtualDisk(ctx context.Context, s guestresource.LCOWMappedVirtualDisk) error {
+	return h.modify(ctx, guestrequest.RequestTypeAdd, guestresource.ResourceTypeMappedVirtualDisk, s)
+}
+
+func (h probeHost) RemoveMappedVirtualDisk(ctx context.Context, s guestresource.LCOWMappedVirtualDisk) error {
+	return h.modify(ctx, guestrequest.RequestTypeRemove, guestresource.ResourceTypeMappedVirtualDisk, s)
+}
+
+func (h probeHost) AddCombinedLayers(ctx context.Context, s guestresource.LCOWCombinedLayers) error {
+	return h.modify(ctx, guestrequest.RequestTypeAdd, guestresource.ResourceTypeCombinedLayers, s)
+}
+
+func (h probeHost) RemoveCombinedLayers(ctx context.Context, s guestresource.LCOWCombinedLayers) error {
+	return h.modify(ctx, guestrequest.RequestTypeRemove, guestresource.ResourceTypeCombinedLayers, s)
+}
+
 // ociDescriptor, ociIndex and ociManifest are the parts of the OCI image
 // layout that containerTest reads.
 type ociDescriptor struct {
@@ -191,7 +240,7 @@ type lcowProcessParameters struct {
 // and the scratch a writable ext4 disk, hot-added over SCSI and mapped with
 // MappedVirtualDisk, combined with CombinedLayers, then CreateContainer and
 // an init process whose stdout must contain containerMarker.
-func (v *vmClient) containerTest(ctx context.Context, gc *gcs.GuestConnection, archive, workDir string, timeout time.Duration) (err error) {
+func containerTest(ctx context.Context, h lcowHost, archive, workDir string, timeout time.Duration) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
@@ -227,10 +276,10 @@ func (v *vmClient) containerTest(ctx context.Context, gc *gcs.GuestConnection, a
 	defer func() {
 		for i := len(added) - 1; i >= 0; i-- {
 			d := added[i]
-			if uerr := gc.Modify(context.Background(), mappedDisk(guestrequest.RequestTypeRemove, d.guest, d.lun, d.ro)); uerr != nil {
+			if uerr := h.RemoveMappedVirtualDisk(context.Background(), mappedDisk(d.guest, d.lun, d.ro)); uerr != nil {
 				log.Printf("container-test: unmap lun %d: %v", d.lun, uerr)
 			}
-			if rerr := v.scsi(context.Background(), vmservice.ModifyType_REMOVE, d.lun, d.host, d.ro); rerr != nil {
+			if rerr := h.removeSCSIDisk(context.Background(), d.lun); rerr != nil {
 				log.Printf("container-test: remove lun %d: %v", d.lun, rerr)
 			}
 		}
@@ -238,11 +287,11 @@ func (v *vmClient) containerTest(ctx context.Context, gc *gcs.GuestConnection, a
 	for i := range disks {
 		d := &disks[i]
 		d.guest = fmt.Sprintf("/run/mounts/scsi/m%d", d.lun)
-		if err := v.scsi(ctx, vmservice.ModifyType_ADD, d.lun, d.host, d.ro); err != nil {
+		if err := h.addSCSIDisk(ctx, d.lun, d.host, d.ro); err != nil {
 			return fmt.Errorf("hot-add lun %d: %w", d.lun, err)
 		}
-		if err := gc.Modify(ctx, mappedDisk(guestrequest.RequestTypeAdd, d.guest, d.lun, d.ro)); err != nil {
-			_ = v.scsi(context.Background(), vmservice.ModifyType_REMOVE, d.lun, d.host, d.ro)
+		if err := h.AddMappedVirtualDisk(ctx, mappedDisk(d.guest, d.lun, d.ro)); err != nil {
+			_ = h.removeSCSIDisk(context.Background(), d.lun)
 			return fmt.Errorf("map lun %d in the guest: %w", d.lun, err)
 		}
 		added = append(added, *d)
@@ -257,7 +306,7 @@ func (v *vmClient) containerTest(ctx context.Context, gc *gcs.GuestConnection, a
 		if !created {
 			return
 		}
-		if derr := gc.DeleteContainerState(context.Background(), cid); derr != nil {
+		if derr := h.DeleteContainerState(context.Background(), cid); derr != nil {
 			log.Printf("container-test: delete container state: %v", derr)
 		}
 	}()
@@ -277,19 +326,11 @@ func (v *vmClient) containerTest(ctx context.Context, gc *gcs.GuestConnection, a
 		Layers:            layers,
 		ScratchPath:       scratchDir,
 	}
-	if err := gc.Modify(ctx, &guestrequest.ModificationRequest{
-		ResourceType: guestresource.ResourceTypeCombinedLayers,
-		RequestType:  guestrequest.RequestTypeAdd,
-		Settings:     combined,
-	}); err != nil {
+	if err := h.AddCombinedLayers(ctx, combined); err != nil {
 		return fmt.Errorf("combine layers: %w", err)
 	}
 	defer func() {
-		if uerr := gc.Modify(context.Background(), &guestrequest.ModificationRequest{
-			ResourceType: guestresource.ResourceTypeCombinedLayers,
-			RequestType:  guestrequest.RequestTypeRemove,
-			Settings:     guestresource.LCOWCombinedLayers{ContainerRootPath: rootfs},
-		}); uerr != nil {
+		if uerr := h.RemoveCombinedLayers(context.Background(), guestresource.LCOWCombinedLayers{ContainerRootPath: rootfs}); uerr != nil {
 			log.Printf("container-test: remove combined layers: %v", uerr)
 		}
 	}()
@@ -303,7 +344,7 @@ func (v *vmClient) containerTest(ctx context.Context, gc *gcs.GuestConnection, a
 		OciSpecification *specs.Spec
 		ScratchDirPath   string
 	}{&hcsschema.Version{Major: 2, Minor: 1}, bundle, spec, scratchDir}
-	c, err := gc.CreateContainer(ctx, cid, &doc)
+	c, err := h.CreateContainer(ctx, cid, &doc)
 	if err != nil {
 		return fmt.Errorf("CreateContainer: %w", err)
 	}
@@ -380,16 +421,12 @@ func (v *vmClient) containerTest(ctx context.Context, gc *gcs.GuestConnection, a
 	return nil
 }
 
-func mappedDisk(rt guestrequest.RequestType, mountPath string, lun uint32, ro bool) *guestrequest.ModificationRequest {
-	return &guestrequest.ModificationRequest{
-		ResourceType: guestresource.ResourceTypeMappedVirtualDisk,
-		RequestType:  rt,
-		Settings: guestresource.LCOWMappedVirtualDisk{
-			MountPath:  mountPath,
-			Lun:        uint8(lun),
-			Controller: 0,
-			ReadOnly:   ro,
-		},
+func mappedDisk(mountPath string, lun uint32, ro bool) guestresource.LCOWMappedVirtualDisk {
+	return guestresource.LCOWMappedVirtualDisk{
+		MountPath:  mountPath,
+		Lun:        uint8(lun),
+		Controller: 0,
+		ReadOnly:   ro,
 	}
 }
 

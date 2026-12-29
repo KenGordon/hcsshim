@@ -1,4 +1,4 @@
-//go:build windows && (lcow || wcow)
+//go:build (windows && (lcow || wcow)) || linux
 
 /*
 Package vmmanager manages host-side VM configuration and lifecycle for utility VMs (UVMs).

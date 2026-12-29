@@ -1,5 +1,3 @@
-//go:build windows
-
 package cmd
 
 import (
@@ -44,15 +42,15 @@ type UpstreamIO interface {
 	Terminal() bool
 }
 
-// NewUpstreamIO returns an UpstreamIO instance. Currently we only support named pipes and binary
-// logging driver for container IO. When using binary logger `stdout` and `stderr` are assumed to be
+// NewUpstreamIO returns an UpstreamIO instance. Currently we only support paths (named pipes on
+// Windows, FIFOs elsewhere) and the binary logging driver (Windows only) for container IO. When using binary logger `stdout` and `stderr` are assumed to be
 // the same and the value of `stderr` is completely ignored.
 func NewUpstreamIO(ctx context.Context, id, stdout, stderr, stdin string, terminal bool, ioRetryTimeout time.Duration) (UpstreamIO, error) {
 	u, err := url.Parse(stdout)
 
-	// Create IO with named pipes.
+	// Create IO with named pipes or FIFOs.
 	if err != nil || u.Scheme == "" {
-		return NewNpipeIO(ctx, stdin, stdout, stderr, terminal, ioRetryTimeout)
+		return newPathIO(ctx, stdin, stdout, stderr, terminal, ioRetryTimeout)
 	}
 
 	// Create IO for binary logging driver.
