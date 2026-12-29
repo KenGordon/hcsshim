@@ -38,6 +38,16 @@ LP_AZL3_PACKAGES="azurelinux-release tzdata busybox cryptsetup xfsprogs e2fsprog
 LP_ALPINE_URL=https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz
 LP_ALPINE_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53
 
+# OpenVMM for boot tests: the same pinned musl build uvmtester accepted
+# (upstream ea38b80128a452a59406815d2c9ae8f880e263b8, CI run 50183106270,
+# artifact x64-linux-musl-openvmm). Set LP_OPENVMM in env.sh to a local copy.
+LP_OPENVMM_SHA256=46b7dc65979fa67e8c38b491b8664fa83e5bb9b68f823ac01b4da4a1f33ed2c2
+# Guest kernel on the remote host. Default: the Azure Linux 3.0 `kernel`
+# bzImage staged by fetch-kernel.sh (relative paths are under the remote
+# working directory). kernel-uvm (/usr/share/cloud-hypervisor/vmlinux.bin)
+# boots but lacks Hyper-V vsock/storage drivers.
+LP_GUEST_KERNEL=${LP_GUEST_KERNEL:-kernel/vmlinuz}
+
 # Azure Linux 3 packages on the build host needed to run `make all`.
 LP_PACKAGES="gcc binutils glibc-devel glibc-static kernel-headers make git file tar gzip cpio"
 

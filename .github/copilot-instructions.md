@@ -76,6 +76,8 @@ When changing generated code, regenerate rather than hand-editing generated outp
 ```sh
 hack/linux-port/setup-host.sh    # only step that changes the remote system
 hack/linux-port/build-initrd.sh  # push source, build Azure Linux 3.0 base + `make all` remotely, fetch out/linux-port/<ts>-<commit>-<base>/
+hack/linux-port/fetch-kernel.sh  # stage the Azure Linux 3.0 kernel (Hyper-V drivers built in) on the host
+hack/linux-port/boot-openvmm.sh  # boot the newest initrd under OpenVMM/MSHV with VMBus vsock; fetch logs to out/linux-port/boot/<ts>/
 ```
 
 ## Codebase conventions

@@ -21,8 +21,18 @@ $EDITOR hack/linux-port/env.sh                               # set LP_SSH_CONFIG
 hack/linux-port/setup-host.sh     # once per (re)created host: packages + Go from go.mod
 hack/linux-port/build-initrd.sh   # push source, `make all` with an Alpine BASE, fetch outputs
 hack/linux-port/push-source.sh    # just refresh the remote source copy
+hack/linux-port/fetch-kernel.sh   # stage the Azure Linux 3.0 `kernel` bzImage under ~/$LP_REMOTE_DIR/kernel
+hack/linux-port/boot-openvmm.sh   # boot the newest initrd under OpenVMM on MSHV, fetch serial/OpenVMM logs
 hack/linux-port/clean-host.sh     # remove ~/$LP_REMOTE_DIR (add --caches for Go caches)
 ```
+
+## Booting under OpenVMM
+
+`boot-openvmm.sh` is a stopgap for exploration until uvmtester supports what the hcsshim guest needs (tracked in uvmtester's `missing-for-hcsshim.md`). It is not acceptance evidence. Set `LP_OPENVMM` in `env.sh` to a local copy of the OpenVMM musl binary that uvmtester pinned (sha256 checked against `LP_OPENVMM_SHA256`). The script launches it with uvmtester's MSHV flags plus `--hv --vmbus-vsock-path`, and runs `/init -- /bin/gcs ... -disable-time-sync`. It lets the guest run for `LP_BOOT_SECONDS`, then quits OpenVMM and copies `serial.log`, `openvmm.log` and `run-info.txt` to `out/linux-port/boot/<ts>/`. See the script header for overrides.
+
+The guest kernel is Azure Linux 3.0's standard `kernel` package (`fetch-kernel.sh`), which builds in the Hyper-V vsock, storage, network and utility drivers. The `kernel-uvm` kernel used by uvmtester's smoke tests lacks the Hyper-V socket driver (`CONFIG_HYPERV_VSOCKETS`), so GCS can't reach the host with it.
+
+With VMBus enabled, OpenVMM relays a guest Hyper-V socket connection to service GUID `G` to the Unix socket `<vsock-path>_<G>`. For the GCS bridge (vsock port `0x40000000`) that is `vsock_40000000-facb-11e6-bd58-64006a7986d3`.
 
 `build-initrd.sh` passes extra arguments to `make`, for example `build-initrd.sh DEV_BUILD=1`.
 
