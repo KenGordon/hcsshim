@@ -6,7 +6,7 @@ Scripts for the Linux-host (OpenVMM/MSHV) port. Run them on the development mach
 - `setup-host.sh` is the only script that changes the remote system (installs packages with `tdnf`). Everything else stays under `~/$LP_REMOTE_DIR` (default `~/hcsshim-linux-port`). The Azure Linux base is built there with `tdnf --installroot`, which needs `sudo` but doesn't touch the host's own packages.
 - Outputs are copied back to `out/linux-port/` (ignored by Git) with `SHA256SUMS` and `build-info.txt`.
 
-The port's milestones and status are in [PLAN.md](PLAN.md).
+The port's milestones and status are in [PLAN.md](PLAN.md); the latest progress report is [STATUS.md](STATUS.md).
 
 Tested against an Azure Linux 3 AMD64 MSHV L1 created by [uvmtester](https://github.com/KenGordon/uvmtester)'s `scripts/azure-linux-dev`.
 
