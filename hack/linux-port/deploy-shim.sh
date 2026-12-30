@@ -15,8 +15,10 @@
 #   LinuxBootFiles/kernel     $LP_GUEST_KERNEL
 #   LinuxBootFiles/initrd.img
 # and ctrd/conf.d/lcow.toml, imported by containerd's config, with two CRI
-# runtime handlers, both using the lcow snapshotter (deploy-snapshotter.sh)
-# and passing io.microsoft.* pod and container annotations to the shim:
+# runtime handlers, both using the lcow snapshotter (deploy-snapshotter.sh),
+# a base OCI spec with a "windows" section (so that containerd treats the
+# containers as LCOW, PLAN.md D9), and passing io.microsoft.* pod and
+# container annotations to the shim:
 #   lcow     upstream containerd's default "podsandbox" sandboxer: CRI runs a
 #            pause container, whose task brings up the UVM
 #   lcow-sb  the "shim" sandboxer: CRI drives the UVM through the shim's
@@ -67,6 +69,10 @@ d=$HOME/$1/shim
 install -m 0755 "$2" "$d/.openvmm.tmp" && mv -f "$d/.openvmm.tmp" "$d/openvmm"
 install -m 0644 "$(readlink -f "$3")" "$d/LinuxBootFiles/kernel"
 ln -sfn containerd-shim-lcow-v2 "$d/containerd-shim-runhcs-v1"
+# Base OCI spec: containerd default Linux spec plus an empty "windows"
+# section, which is how containerd marks an LCOW spec (PLAN.md D9).
+ctr=$(ls -d "$HOME/$1"/ctrd/v*/bin/ctr | tail -1)
+"$ctr" oci spec | python3 -c "import json,sys; s=json.load(sys.stdin); s[\"windows\"]={}; json.dump(s,sys.stdout,indent=1)" > "$d/base-spec.json"
 mkdir -p "$HOME/$1/ctrd/conf.d"
 handler() { # name sandboxer
 cat <<EOF
@@ -75,6 +81,7 @@ cat <<EOF
   runtime_path = "$d/containerd-shim-lcow-v2"
   sandboxer = "$2"
   snapshotter = "lcow"
+  base_runtime_spec = "$d/base-spec.json"
   pod_annotations = ["io.microsoft.*"]
   container_annotations = ["io.microsoft.*"]
   [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.$1.options]

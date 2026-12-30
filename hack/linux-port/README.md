@@ -104,7 +104,7 @@ Later steps add runtime handlers and proxy plugins as `conf.d/*.toml`.
 
 `deploy-snapshotter.sh start|stop|status` builds `cmd/containerd-lcow-snapshotter` for Linux and runs it as root on the host. It serves containerd's snapshots and diff APIs on `ctrd/run/lcow.sock` and registers them in `ctrd/conf.d/lcow-snapshotter.toml` as the proxy plugins `lcow` (snapshotter) and `lcow-diff` (the first differ, with `walking` as fallback). Image layers unpack into ext4 `layer.vhd` files and each container gets a sparse ext4 `sandbox.vhd` scratch, in the same `lcow-layer` mounts that containerd produces on Windows.
 
-`deploy-shim.sh [initrd.img]` builds `containerd-shim-lcow-v2` for Linux and stages it on the host under `~/$LP_REMOTE_DIR/shim`. The patched OpenVMM goes beside it (the shim looks there first), and the kernel and initrd go in `LinuxBootFiles/`. It copies the CRI test configs in `cri/` to `~/$LP_REMOTE_DIR/cri`, and writes two CRI runtime handlers to `ctrd/conf.d/lcow.toml`. Both use the `lcow` snapshotter and pass `io.microsoft.*` pod and container annotations to the shim:
+`deploy-shim.sh [initrd.img]` builds `containerd-shim-lcow-v2` for Linux and stages it on the host under `~/$LP_REMOTE_DIR/shim`. The patched OpenVMM goes beside it (the shim looks there first), and the kernel and initrd go in `LinuxBootFiles/`. It copies the CRI test configs in `cri/` to `~/$LP_REMOTE_DIR/cri`, and writes two CRI runtime handlers to `ctrd/conf.d/lcow.toml`. Both use the `lcow` snapshotter, pass `io.microsoft.*` pod and container annotations to the shim, and set `base_runtime_spec` to `shim/base-spec.json`. That spec is containerd's default spec plus `"windows": {}`, which makes CRI treat the containers as LCOW, as on a Windows host: users named by the image or pod are resolved in the guest, and the image rootfs is never mounted on the host (PLAN.md D9). The handlers:
 
 - `lcow`: upstream containerd's default `podsandbox` sandboxer. CRI runs a pause container, and its task brings up the UVM. Use this one for containers.
 - `lcow-sb`: the `shim` sandboxer, where CRI drives the UVM through the shim's Sandbox API. There is no pause container, so it can run pods but not containers.
@@ -126,7 +126,7 @@ The test configs:
 - `cri/pod.json` is a pod with its own network (CNI). `cri/ctr-net.json` prints its addresses, routes and resolv.conf, pings the bridge gateway and resolves a name.
 - `cri/pod-nonet.json` is a host-network pod with `io.microsoft.cri.skip-pod-networking`, so the guest gives it a namespace without NICs. GCS rejects host-network pods without it, as on Windows.
 - `cri/pod-host.json` is a host-network pod for `lcow-sb`.
-- `cri/ctr-busybox.json` uses `supplemental_groups_policy: Strict`, because under the default policy CRI tries to mount the image rootfs on the host to read `/etc/group` (PLAN.md D9).
+- `cri/ctr-busybox.json` is a plain container; `cri/ctr-user.json` runs as `run_as_username: nobody`, which the guest resolves.
 - `cri/ctr-hostbind.json` has a host bind mount, which fails with `FailedPrecondition`: OpenVMM has no Plan9 share.
 
 ### Pod networking
@@ -137,6 +137,10 @@ The test configs:
 3. Has GCS give that NIC the interface's addresses and routes in the guest.
 
 The pod's DNS comes from the resolv.conf CRI writes for the pod; set `dns_config` where the host's resolv.conf points at a local stub (127.0.0.53).
+
+### Conformance
+
+`containerd.sh critest [args]` runs cri-tools' `critest` on the host against the private containerd, for example `containerd.sh critest --runtime-handler=lcow`; omit the handler for a runc baseline. PLAN.md M5.7 lists the results and the expected failures.
 
 The shim and the snapshotter log to containerd's log and `ctrd/lcow/snapshotter.log`.
 

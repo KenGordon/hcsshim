@@ -178,7 +178,7 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
   - Exit met: on containerd 2.3.9, `crictl runp` (handler `lcow`, `cri/pod-nonet.json`) runs the pause container from the registry image in the UVM, and `create`/`start`/`logs`/`exec`/`stop`/`rm` of unmodified `busybox:1.37` work. The rootfs is the overlay of SCSI-attached `layer.vhd` and the scratch. `stopp`/`rmp` leave no OpenVMM, shim, state dir, socket or active snapshot.
   - Limits until later milestones:
     - Host-network pods need `io.microsoft.cri.skip-pod-networking: "true"`; GCS needs a network namespace otherwise (M5.6 adds networked pods).
-    - Containers need `supplemental_groups_policy: Strict` (D9).
+    - Containers needed `supplemental_groups_policy: Strict` until D9 was resolved in M5.7.
     - Host bind mounts fail (no Plan9 in OpenVMM; see Risks).
   - Later: upstream PR to containerd making the lcow snapshotter/differ build on Linux, then drop the proxy.
 - [x] **M5.6 Networking.** Done.
@@ -199,10 +199,28 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
     - Host-network pods need `io.microsoft.cri.skip-pod-networking`, as on Windows.
     - On hosts with a systemd-resolved stub, pods need `dns_config` (kubelet's `--resolv-conf`).
     - Hosts whose firewall drops input by default need the CNI `firewall` plugin and an input rule for the bridge, which `containerd.sh` adds.
-- [ ] **M5.7 Conformance.**
-  - A `critest` subset for the runtime handler, and containerd's own CRI integration tests where they apply.
-  - Run the same workload under Windows LCOW for comparison (M2.7).
-  - Run every M5 exit test against both 2.3.x and 2.4.x.
+- [ ] **M5.7 Conformance.** containerd 2.3.9 done; 2.4.x in progress.
+  - `containerd.sh critest` runs cri-tools' critest against a handler.
+  - Results: critest 1.38.0, `--runtime-handler=lcow`, containerd 2.3.9:
+
+    | Run | Passed | Failed | Skipped |
+    |---|---|---|---|
+    | runc baseline (same host) | 118 | 9 | 42 |
+    | lcow | 87 | 31 | 51 |
+
+  - The 9 AppArmor failures are environmental and runc fails them too: the host cannot load the test profiles. The other 22 lcow failures:
+    - Inherent to VM isolation: HostPID, HostIpc, HostNetwork (3); Privileged and the privileged seccomp test, which bind host paths (2); mount propagation (3); host-path volumes (2) and a non-recursive readonly host mount (1); Image Volume, which CRI mounts on the host (3); portforward (2), because CRI dials inside the host netns while the service runs in the guest.
+    - Guest image: "adding capability" runs `brctl addbr`; the guest kernel builds the bridge as a module and the initrd has no modules.
+    - Existing LCOW gaps, the same on Windows:
+      - No OOM events from the guest, so there is no `OOMKilled` reason.
+      - DNS `options` are dropped: `LCOWNetworkAdapter` has no field for them.
+      - Supplemental groups Merge/Strict: CRI skips `WithAdditionalGIDs` for LCOW. A named non-root user keeps supplementary group 0, because runc gets no `AdditionalGids`; this is not changed here (policy semantics).
+      - Pod sandbox metrics have no `container_threads`, because the guest's cgroup stats carry no pids.
+  - Fixed during M5.7:
+    - D9: the base runtime spec, which also removed the need for `supplemental_groups_policy: Strict` in test configs.
+    - Container stats: on a Linux host CRI decodes only cgroup metrics, so the shim returns the guest's `cgroup1` Metrics and skips VM stats.
+    - TTY exec: containerd on Unix always passes a stderr FIFO, so the shim ignores it when a terminal is used.
+  - Still to do: run every M5 exit test and critest against 2.4.x. A Windows LCOW comparison run (M2.7) needs a Windows host.
 
 Then confidential (M3/M4.4), as a separate step: SNP/IGVM boot through vmservice, `SecurityPolicy` in the sandbox options, and layer integrity. Re-examine the M5 choices (D6 layer format included) against the CCE policy requirements at that point.
 
@@ -233,7 +251,7 @@ Snapshotter, image-preparation pipeline, VM snapshot/restore, live migration, pr
 | D6 | Layer format from containerd on Linux hosts | **Chosen (M5.5): lcow format** (tar2ext4 ext4 `layer.vhd`, ext4 scratch), on non-confidential grounds: the shim's `lcow-layer` mount parsing, the SCSI controller and the guest's layer mount and overlay path are reused unchanged; `tar2ext4` is already in hcsshim; and the guest needs nothing new (ext4 is built into the kernel). The upstream erofs snapshotter (Kata uses it) could avoid writing a snapshotter, but needs guest work: `CONFIG_EROFS_FS` is only a module in the Azure Linux kernel and the initrd ships no modules, plus a new mount type through the shim and GCS. The ported snapshotter worked without guest changes; erofs stays an alternative. Confidential implications are out of scope here. | M5.5 |
 | D7 | VM config path | **Proposed:** translate the existing `hcsschema.ComputeSystem` from `builder/vm/lcow` into an OpenVMM vmservice request (one meaning for annotations and options) vs a native OpenVMM builder | M5.3 |
 | D8 | Which containerd sandboxer drives the shim on Linux hosts | **Chosen: upstream `podsandbox` (default)** for pods with containers: CRI runs a real pause container (from the pause image, through the snapshotter), as the Windows deployment's own sandboxer and C-ACI do, and its task brings up the UVM. The `shim` sandboxer works for the UVM alone but runs no pause container, so the shim would have to build the guest sandbox container itself. The Windows deployment's sandboxer is not upstream. | M5.4 |
-| D9 | CRI reads the image rootfs on the host | containerd's CRI temp-mounts the container rootfs on the host for `WithAdditionalGIDs` (default `Merge` supplemental-groups policy), `WithUser` (a user from the image or the pod) and image volumes. On Windows hosts it skips these for LCOW because the spec has a `Windows` section, which containerd adds only when it runs on Windows. On a Linux host the `lcow-layer` mount fails (`ENODEV`). **Interim:** test containers use `supplemental_groups_policy: Strict` and no user. **Options:** an upstream containerd change that applies its LCOW handling for runtimes whose snapshotter returns `lcow-layer` mounts (preferred; the guest already resolves `Username`), or host-mountable layer mounts. | M5.7 |
+| D9 | CRI reads the image rootfs on the host | containerd's CRI temp-mounts the container rootfs on the host for `WithAdditionalGIDs` (default `Merge` supplemental-groups policy) and `WithUser` (a user named by the image or the pod). On Windows hosts it skips both for LCOW: the spec has a `Windows` section, `WithUser` passes the name in `Username` for the guest to resolve, and additional GIDs are not set. On a Linux host the `lcow-layer` mount fails (`ENODEV`). **Resolved (M5.7), no containerd change:** the handlers set `base_runtime_spec` to containerd's default spec plus `"windows": {}`, so CRI builds LCOW-shaped specs as on Windows. Image volumes still mount on the host and fail (M5.7). | Done |
 
 ## References
 

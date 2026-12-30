@@ -1,3 +1,2 @@
 {"metadata":{"name":"busybox"},"image":{"image":"docker.io/library/busybox:1.37"},
- "command":["/bin/sh","-c","echo hello from lcow; sleep 3600"],"log_path":"busybox.log",
- "linux":{"security_context":{"supplemental_groups_policy":1}}}
+ "command":["/bin/sh","-c","echo hello from lcow; sleep 3600"],"log_path":"busybox.log"}

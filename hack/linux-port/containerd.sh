@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Run a private, pinned upstream containerd on the remote host (PLAN.md M5.0).
 #
-# Usage: containerd.sh fetch|start|stop|status|ctr|crictl [args...]
+# Usage: containerd.sh fetch|start|stop|status|ctr|crictl|critest [args...]
 #   fetch    download pinned containerd (LP_CONTAINERD), runc, crictl, critest
 #            and CNI plugins into ~/$LP_REMOTE_DIR/ctrd (sha256 verified)
 #   start    write a private config and start containerd as root in the
 #            background; idempotent
 #   stop     stop it and remove its socket (data under v<ver>/root is kept)
 #   status   show version, pid and socket
-#   ctr/crictl  run the client against the private socket, e.g.
+#   ctr/crictl/critest  run the client against the private socket, e.g.
 #            containerd.sh ctr images ls
 #
 # Environment: LP_CONTAINERD=2.3 (default, LTS) or 2.4.
@@ -184,6 +184,10 @@ ctr)
     ;;
 crictl)
     lp_remote "$prologue"'shift 2; sudo -n "$tools/bin/crictl" --runtime-endpoint "unix://$sock" --image-endpoint "unix://$sock" "$@"' \
+        "$LP_REMOTE_DIR" "$ver" "$@"
+    ;;
+critest)
+    lp_remote "$prologue"'shift 2; sudo -n "$tools/bin/critest" --runtime-endpoint "unix://$sock" --image-endpoint "unix://$sock" "$@"' \
         "$LP_REMOTE_DIR" "$ver" "$@"
     ;;
 *)

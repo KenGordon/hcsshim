@@ -682,7 +682,7 @@ func (s *Service) statsInternal(ctx context.Context, request *task.StatsRequest)
 	}
 
 	// Fetch and attach VM stats only for pod-level requests.
-	if _, ok := s.getPodController(request.ID); ok {
+	if _, ok := s.getPodController(request.ID); ok && includeVMStats {
 		vmStats, err := s.vmController.Stats(ctx)
 		if err != nil {
 			err = enrichNotFoundError(err)
@@ -692,7 +692,7 @@ func (s *Service) statsInternal(ctx context.Context, request *task.StatsRequest)
 	}
 
 	// Marshal the stats into an Any for the response.
-	anyStats, err := typeurl.MarshalAny(ctrStats)
+	anyStats, err := typeurl.MarshalAny(taskMetrics(ctrStats))
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal stats: %w", err)
 	}

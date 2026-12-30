@@ -110,12 +110,16 @@ func (c *Controller) Create(ctx context.Context, opts *CreateOptions) error {
 		return fmt.Errorf("process %q in container %s is in state %s; cannot create: %w", c.execID, c.containerID, c.state, errdefs.ErrFailedPrecondition)
 	}
 
-	if opts.Terminal && opts.Stderr != "" {
-		return fmt.Errorf("process %q in container %s has terminal enabled but stderr is not empty: %w", c.execID, c.containerID, errdefs.ErrFailedPrecondition)
+	stderr := opts.Stderr
+	if opts.Terminal && stderr != "" {
+		if !ignoreTerminalStderr {
+			return fmt.Errorf("process %q in container %s has terminal enabled but stderr is not empty: %w", c.execID, c.containerID, errdefs.ErrFailedPrecondition)
+		}
+		stderr = ""
 	}
 
 	// Establish upstream IO connections for stdin, stdout, and stderr.
-	upstreamIO, err := cmd.NewUpstreamIO(ctx, c.containerID, opts.Stdout, opts.Stderr, opts.Stdin, opts.Terminal, c.ioRetryTimeout)
+	upstreamIO, err := cmd.NewUpstreamIO(ctx, c.containerID, opts.Stdout, stderr, opts.Stdin, opts.Terminal, c.ioRetryTimeout)
 	if err != nil {
 		return fmt.Errorf("create upstream io for process %q in container %s: %w", c.execID, c.containerID, err)
 	}
