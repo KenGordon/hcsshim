@@ -208,10 +208,12 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
     | runc baseline, 2.3.9 (same host) | 118 | 9 | 42 |
     | lcow, 2.3.9 | 87 | 31 | 51 |
     | lcow, 2.4.4 | 89 | 30 | 50 |
+    | lcow, 2.3.9, after M5.8 (Plan9, built kernel) | 90 | 28 | 51 |
 
   - The 9 AppArmor failures are environmental and runc fails them too: the host cannot load the test profiles. The other lcow failures (22 on 2.3.9, 21 on 2.4.4):
-    - Inherent to VM isolation: HostPID, HostIpc, HostNetwork (3); Privileged and the privileged seccomp test, which bind host paths (2); mount propagation (3); host-path volumes (2) and a non-recursive readonly host mount (1); Image Volume, which CRI mounts on the host (3); portforward (2), because CRI dials inside the host netns while the service runs in the guest.
-    - Guest image: "adding capability" runs `brctl addbr`; the guest kernel builds the bridge as a module and the initrd has no modules.
+    - Inherent to VM isolation: HostPID, HostIpc, HostNetwork (3); mount propagation (3); a non-recursive read-only host mount, since the guest mounts a read-only 9P share read-only as a whole (1); Image Volume, which CRI mounts on the host (3); portforward (2), because CRI dials inside the host netns while the service runs in the guest.
+    - Privileged and the privileged seccomp test (2): CRI on a Linux host lists all the host's devices for a privileged container, and the guest cannot find them. Privileged LCOW containers use the `io.microsoft.virtualmachine.lcow.privileged` annotation instead, which this port leaves as it is.
+    - Fixed by M5.8: host-path volumes (2), and "adding capability", which runs `brctl addbr` and needed the bridge built into the guest kernel.
     - Existing LCOW gaps, the same on Windows:
       - No OOM events from the guest, so there is no `OOMKilled` reason.
       - DNS `options` are dropped: `LCOWNetworkAdapter` has no field for them.
