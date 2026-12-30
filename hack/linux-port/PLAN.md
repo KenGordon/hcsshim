@@ -241,7 +241,7 @@ Then confidential (M3/M4.4), as a separate step: SNP/IGVM boot through vmservice
 **Risks:**
 - vmservice completeness or stability on MSHV at the pinned OpenVMM.
 - Hot-remove of SCSI disks.
-- Plan9 performance: the shim's 9P server (M5.8) is a pure-Go passthrough; virtio-fs is the fallback if it is too slow.
+- Plan9 performance: the shim's 9P server (M5.8) is a pure-Go passthrough. Measured from a container: 256 MiB read in 3.1 s (about 80 MB/s), written in 3.6 s, and 1000 small files created in 3.2 s, with the guest's fixed 64 KiB `msize` (as on Windows). That suits configmaps, secrets and logs, not bulk data; virtio-fs is the fallback.
 - Per-process vsock stdio listeners.
 - Socket path length.
 - Stats without vmmem.
