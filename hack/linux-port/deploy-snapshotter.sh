@@ -12,6 +12,9 @@
 # snapshots and metadata in lcow/root, the socket in run/lcow.sock and the
 # log in lcow/snapshotter.log. Restart containerd (containerd.sh stop;
 # containerd.sh start) after the first start so it loads the proxy plugins.
+# The fragment also gives the transfer service, which pulls CRI images
+# from containerd 2.4, an unpack entry per snapshotter (overlayfs with the
+# walking differ, lcow with lcow-diff).
 # deploy-shim.sh points the lcow handlers at this snapshotter.
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -51,6 +54,14 @@ cat > "$base/conf.d/lcow-snapshotter.toml" <<EOF
   address = "$sock"
 [plugins."io.containerd.service.v1.diff-service"]
   default = ["lcow-diff", "walking"]
+[[plugins."io.containerd.transfer.v1.local".unpack_config]]
+  platform = "linux/amd64"
+  snapshotter = "overlayfs"
+  differ = "walking"
+[[plugins."io.containerd.transfer.v1.local".unpack_config]]
+  platform = "linux/amd64"
+  snapshotter = "lcow"
+  differ = "lcow-diff"
 EOF
 stop
 sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin setsid "$dir/bin/containerd-lcow-snapshotter" \

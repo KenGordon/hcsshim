@@ -199,28 +199,31 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
     - Host-network pods need `io.microsoft.cri.skip-pod-networking`, as on Windows.
     - On hosts with a systemd-resolved stub, pods need `dns_config` (kubelet's `--resolv-conf`).
     - Hosts whose firewall drops input by default need the CNI `firewall` plugin and an input rule for the bridge, which `containerd.sh` adds.
-- [ ] **M5.7 Conformance.** containerd 2.3.9 done; 2.4.x in progress.
+- [x] **M5.7 Conformance.** Done on containerd 2.3.9 and 2.4.4.
   - `containerd.sh critest` runs cri-tools' critest against a handler.
-  - Results: critest 1.38.0, `--runtime-handler=lcow`, containerd 2.3.9:
+  - Results: critest 1.38.0, `--runtime-handler=lcow`:
 
     | Run | Passed | Failed | Skipped |
     |---|---|---|---|
-    | runc baseline (same host) | 118 | 9 | 42 |
-    | lcow | 87 | 31 | 51 |
+    | runc baseline, 2.3.9 (same host) | 118 | 9 | 42 |
+    | lcow, 2.3.9 | 87 | 31 | 51 |
+    | lcow, 2.4.4 | 89 | 30 | 50 |
 
-  - The 9 AppArmor failures are environmental and runc fails them too: the host cannot load the test profiles. The other 22 lcow failures:
+  - The 9 AppArmor failures are environmental and runc fails them too: the host cannot load the test profiles. The other lcow failures (22 on 2.3.9, 21 on 2.4.4):
     - Inherent to VM isolation: HostPID, HostIpc, HostNetwork (3); Privileged and the privileged seccomp test, which bind host paths (2); mount propagation (3); host-path volumes (2) and a non-recursive readonly host mount (1); Image Volume, which CRI mounts on the host (3); portforward (2), because CRI dials inside the host netns while the service runs in the guest.
     - Guest image: "adding capability" runs `brctl addbr`; the guest kernel builds the bridge as a module and the initrd has no modules.
     - Existing LCOW gaps, the same on Windows:
       - No OOM events from the guest, so there is no `OOMKilled` reason.
       - DNS `options` are dropped: `LCOWNetworkAdapter` has no field for them.
       - Supplemental groups Merge/Strict: CRI skips `WithAdditionalGIDs` for LCOW. A named non-root user keeps supplementary group 0, because runc gets no `AdditionalGids`; this is not changed here (policy semantics).
-      - Pod sandbox metrics have no `container_threads`, because the guest's cgroup stats carry no pids.
+      - On 2.3.9 only, pod sandbox metrics lack `container_threads`; the test passes on 2.4.4.
   - Fixed during M5.7:
     - D9: the base runtime spec, which also removed the need for `supplemental_groups_policy: Strict` in test configs.
     - Container stats: on a Linux host CRI decodes only cgroup metrics, so the shim returns the guest's `cgroup1` Metrics and skips VM stats.
     - TTY exec: containerd on Unix always passes a stderr FIFO, so the shim ignores it when a terminal is used.
-  - Still to do: run every M5 exit test and critest against 2.4.x. A Windows LCOW comparison run (M2.7) needs a Windows host.
+  - containerd 2.4 pulls CRI images through the transfer service, which unpacks only for snapshotters in its `unpack_config`. `deploy-snapshotter.sh` adds entries for overlayfs (walking differ) and lcow (`lcow-diff`); without them, sandbox creation fails with "no unpack platforms defined".
+  - The M5.5/M5.6 exit tests pass on both versions (busybox, the networked pod, the named user, teardown with nothing left behind).
+  - Not done: a Windows LCOW comparison run (M2.7) needs a Windows host.
 
 Then confidential (M3/M4.4), as a separate step: SNP/IGVM boot through vmservice, `SecurityPolicy` in the sandbox options, and layer integrity. Re-examine the M5 choices (D6 layer format included) against the CCE policy requirements at that point.
 
