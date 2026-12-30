@@ -221,7 +221,7 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
     - D9: the base runtime spec, which also removed the need for `supplemental_groups_policy: Strict` in test configs.
     - Container stats: on a Linux host CRI decodes only cgroup metrics, so the shim returns the guest's `cgroup1` Metrics and skips VM stats.
     - TTY exec: containerd on Unix always passes a stderr FIFO, so the shim ignores it when a terminal is used.
-  - containerd 2.4 pulls CRI images through the transfer service, which unpacks only for snapshotters in its `unpack_config`. `deploy-snapshotter.sh` adds entries for overlayfs (walking differ) and lcow (`lcow-diff`); without them, sandbox creation fails with "no unpack platforms defined".
+  - containerd 2.4 pulls CRI images through the transfer service, which unpacks only for snapshotters in its `unpack_config`. `deploy-snapshotter.sh` adds entries for overlayfs (walking differ) and lcow (`lcow-diff`); without them, sandbox creation fails with "no unpack platforms defined". The snapshotter keeps a root per containerd version (`ctrd/v<version>/lcow`), since snapshot keys are unique only within one containerd's metadata; `containerd.sh start` restarts it on the matching root.
   - The M5.5/M5.6 exit tests pass on both versions (busybox, the networked pod, the named user, teardown with nothing left behind).
   - Not done: a Windows LCOW comparison run (M2.7) needs a Windows host.
 

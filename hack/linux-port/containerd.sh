@@ -5,7 +5,8 @@
 #   fetch    download pinned containerd (LP_CONTAINERD), runc, crictl, critest
 #            and CNI plugins into ~/$LP_REMOTE_DIR/ctrd (sha256 verified)
 #   start    write a private config and start containerd as root in the
-#            background; idempotent
+#            background, and restart the lcow snapshotter if installed
+#            (deploy-snapshotter.sh); idempotent
 #   stop     stop it and remove its socket (data under v<ver>/root is kept)
 #   status   show version, pid and socket
 #   ctr/crictl/critest  run the client against the private socket, e.g.
@@ -24,11 +25,7 @@ cmd=${1:-}
 [[ -n "$cmd" ]] || { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 shift
 
-case "${LP_CONTAINERD:-2.3}" in
-2.3) ver=$LP_CONTAINERD_23 sum=$LP_CONTAINERD_23_SHA256 ;;
-2.4) ver=$LP_CONTAINERD_24 sum=$LP_CONTAINERD_24_SHA256 ;;
-*) echo "error: LP_CONTAINERD must be 2.3 or 2.4" >&2; exit 1 ;;
-esac
+ver=$LP_CONTAINERD_VER sum=$LP_CONTAINERD_SHA256
 
 # Shared remote prologue: paths and the client wrappers.
 prologue='
@@ -155,6 +152,10 @@ pgrep -f "^$bin/containerd --config $base/config.toml" | head -1 > "$base/run/pi
 sudo -n chmod 0666 "$sock"
 echo "containerd v$ver running (pid $(cat "$base/run/pid")), socket $sock"
 ' "$LP_REMOTE_DIR" "$ver"
+    # The lcow snapshotter keeps a root per containerd version.
+    if lp_ssh "test -x ~/$LP_REMOTE_DIR/ctrd/lcow/bin/containerd-lcow-snapshotter" 2>/dev/null; then
+        "$(dirname "${BASH_SOURCE[0]}")/deploy-snapshotter.sh" restart
+    fi
     ;;
 stop)
     lp_remote "$prologue"'
