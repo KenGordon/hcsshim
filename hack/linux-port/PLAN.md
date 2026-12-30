@@ -209,6 +209,7 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
     | lcow, 2.3.9 | 87 | 31 | 51 |
     | lcow, 2.4.4 | 89 | 30 | 50 |
     | lcow, 2.3.9, after M5.8 (Plan9, built kernel) | 90 | 28 | 51 |
+    | lcow, 2.4.4, after M5.8 | 92 | 27 | 50 |
 
   - The 9 AppArmor failures are environmental and runc fails them too: the host cannot load the test profiles. The other lcow failures (22 on 2.3.9, 21 on 2.4.4):
     - Inherent to VM isolation: HostPID, HostIpc, HostNetwork (3); mount propagation (3); a non-recursive read-only host mount, since the guest mounts a read-only 9P share read-only as a whole (1); Image Volume, which CRI mounts on the host (3); portforward (2), because CRI dials inside the host netns while the service runs in the guest.
