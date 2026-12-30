@@ -52,6 +52,7 @@ func initOtelTracer() (func(context.Context) error, error) {
 }
 
 func main() {
+	runHelper()
 	logrus.AddHook(log.NewHook())
 
 	// Register our OpenTelemetry logrus exporter so that trace spans are emitted via logrus.

@@ -13,6 +13,7 @@
 #            containerd.sh ctr images ls
 #
 # Environment: LP_CONTAINERD=2.3 (default, LTS) or 2.4.
+# HCSSHIM_PLAN9_DEBUG=1 is passed to the shims (log every Plan9 message).
 #
 # Everything lives under ~/$LP_REMOTE_DIR/ctrd: binaries, config, root,
 # state, socket and logs. It never uses /etc/containerd, a system
@@ -139,7 +140,7 @@ disabled_plugins = ["io.containerd.nri.v1.nri"]
 EOF
 sudo -n rm -f "$sock" "$sock.ttrpc"
 # The shim directory (deploy-shim.sh) is on PATH for the lcow handler.
-sudo -n env -i PATH="$bin:$tools/bin:$HOME/$1/shim:/usr/sbin:/usr/bin:/sbin:/bin" \
+sudo -n env -i PATH="$bin:$tools/bin:$HOME/$1/shim:/usr/sbin:/usr/bin:/sbin:/bin" HCSSHIM_PLAN9_DEBUG="$3" \
     setsid "$bin/containerd" --config "$base/config.toml" \
     > "$base/containerd.log" 2>&1 < /dev/null &
 echo $! > "$base/run/pid.sudo"
@@ -151,7 +152,7 @@ done
 pgrep -f "^$bin/containerd --config $base/config.toml" | head -1 > "$base/run/pid"
 sudo -n chmod 0666 "$sock"
 echo "containerd v$ver running (pid $(cat "$base/run/pid")), socket $sock"
-' "$LP_REMOTE_DIR" "$ver"
+' "$LP_REMOTE_DIR" "$ver" "${HCSSHIM_PLAN9_DEBUG:-}"
     # The lcow snapshotter keeps a root per containerd version.
     if lp_ssh "test -x ~/$LP_REMOTE_DIR/ctrd/lcow/bin/containerd-lcow-snapshotter" 2>/dev/null; then
         "$(dirname "${BASH_SOURCE[0]}")/deploy-snapshotter.sh" restart

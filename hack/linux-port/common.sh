@@ -69,6 +69,14 @@ LP_CNI_SHA256=ce8603d6a1bd448efba5bd6dc44f38dce349f821aa57e1bb354b52628ebf1853
 # boots but lacks Hyper-V vsock/storage drivers.
 LP_GUEST_KERNEL=${LP_GUEST_KERNEL:-kernel/vmlinuz}
 
+# Source for build-kernel.sh: the public Azure Linux 3.0 kernel tree, same
+# version as the packaged kernel fetch-kernel.sh stages (its config is the
+# starting point).
+LP_KERNEL_SRC_VERSION=6.6.165.2
+LP_KERNEL_SRC_URL=https://github.com/microsoft/CBL-Mariner-Linux-Kernel/archive/refs/tags/rolling-lts/mariner-3/$LP_KERNEL_SRC_VERSION.tar.gz
+LP_KERNEL_SRC_SHA256=7c32a18f9e6362ec0f39d46f9bd28a7205831389bf6564a176d47119d7a9cbb6
+LP_KERNEL_BUILD_PACKAGES="flex bison bc elfutils-libelf-devel openssl-devel perl diffutils"
+
 # Azure Linux 3 packages on the build host needed to run `make all`.
 LP_PACKAGES="gcc binutils glibc-devel glibc-static kernel-headers make git file tar gzip cpio"
 

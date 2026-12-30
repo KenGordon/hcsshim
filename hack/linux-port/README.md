@@ -24,6 +24,7 @@ hack/linux-port/setup-host.sh     # once per (re)created host: packages + Go fro
 hack/linux-port/build-initrd.sh   # push source, `make all` with an Alpine BASE, fetch outputs
 hack/linux-port/push-source.sh    # just refresh the remote source copy
 hack/linux-port/fetch-kernel.sh   # stage the Azure Linux 3.0 `kernel` bzImage under ~/$LP_REMOTE_DIR/kernel
+hack/linux-port/build-kernel.sh   # then build that kernel with 9p and the bridge built in (for host bind mounts)
 hack/linux-port/boot-openvmm.sh   # boot the newest initrd under OpenVMM on MSHV, fetch serial/OpenVMM logs
 hack/linux-port/clean-host.sh     # remove ~/$LP_REMOTE_DIR (add --caches for Go caches)
 ```
@@ -33,6 +34,8 @@ hack/linux-port/clean-host.sh     # remove ~/$LP_REMOTE_DIR (add --caches for Go
 `boot-openvmm.sh` is a stopgap for exploration until uvmtester supports what the hcsshim guest needs (tracked in uvmtester's `missing-for-hcsshim.md`). It is not acceptance evidence. Set `LP_OPENVMM` in `env.sh` to a local copy of the OpenVMM musl binary that uvmtester pinned (sha256 checked against `LP_OPENVMM_SHA256`). The script launches it with uvmtester's MSHV flags plus `--hv --vmbus-vsock-path`. It lets the guest run for `LP_BOOT_SECONDS`, then quits OpenVMM and copies `serial.log`, `openvmm.log`, `run-info.txt` and the probe's logs to `out/linux-port/boot/<ts>/`. See the script header for overrides.
 
 The guest kernel is Azure Linux 3.0's standard `kernel` package (`fetch-kernel.sh`), which builds in the Hyper-V vsock, storage, network and utility drivers. The `kernel-uvm` kernel used by uvmtester's smoke tests lacks the Hyper-V socket driver (`CONFIG_HYPERV_VSOCKETS`), so GCS can't reach the host with it.
+
+The packaged kernel has 9p and the bridge as modules, and the initrd carries no modules, so host bind mounts (Plan9) fail with it. `build-kernel.sh` builds the same kernel version from the public Azure Linux source (`LP_KERNEL_SRC_*`, sha256 checked) with the packaged config, those drivers built in, and module signing and BTF off. It points `kernel/vmlinuz` at the result; run `deploy-shim.sh` afterwards. `fetch-kernel.sh` goes back to the packaged kernel.
 
 With VMBus enabled, OpenVMM relays a guest Hyper-V socket connection to service GUID `G` to the Unix socket `<vsock-path>_<G>`. For the GCS bridge (vsock port `0x40000000`) that is `vsock_40000000-facb-11e6-bd58-64006a7986d3`.
 
@@ -127,7 +130,11 @@ The test configs:
 - `cri/pod-nonet.json` is a host-network pod with `io.microsoft.cri.skip-pod-networking`, so the guest gives it a namespace without NICs. GCS rejects host-network pods without it, as on Windows.
 - `cri/pod-host.json` is a host-network pod for `lcow-sb`.
 - `cri/ctr-busybox.json` is a plain container; `cri/ctr-user.json` runs as `run_as_username: nobody`, which the guest resolves.
-- `cri/ctr-hostbind.json` has a host bind mount, which fails with `FailedPrecondition`: OpenVMM has no Plan9 share.
+- `cri/ctr-hostbind.json` has host bind mounts of `/tmp/lcow-share` (read-only), `/tmp/lcow-share/file.txt` (a single file) and `/tmp/lcow-rw` (writable); create them on the host first. It needs the kernel from `build-kernel.sh`.
+
+### Host bind mounts
+
+OpenVMM has no Plan9 server, so the shim serves Plan9 shares itself (`internal/plan9server`), with no guest change: GCS connects to vsock port 564 and names the share in the 9P attach, as with HCS. Each share has a helper process, the shim re-executed, in its own mount namespace: it bind-mounts the share (read-only, or only the allowed files for a single-file share) under the share name on a read-only tmpfs, chroots into it and serves 9P2000.L with `github.com/hugelgupf/p9`. Guest symlinks therefore resolve inside the share. Helpers exit with the shim, and their mounts go with them. Set `HCSSHIM_PLAN9_DEBUG=1` for `containerd.sh start` to log every 9P message.
 
 ### Pod networking
 

@@ -7,8 +7,17 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"github.com/Microsoft/hcsshim/internal/plan9server"
 	"github.com/Microsoft/hcsshim/internal/shim"
 )
+
+// runHelper runs a helper process instead of the shim when the shim
+// re-executed itself as one, and exits.
+func runHelper() {
+	if len(os.Args) > 1 && os.Args[1] == plan9server.HelperCommand {
+		os.Exit(plan9server.HelperMain(os.Args[2:]))
+	}
+}
 
 // checkHostSupported reports an error unless the host has MSHV.
 func checkHostSupported() error {

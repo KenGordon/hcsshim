@@ -40,9 +40,11 @@ Azure Linux 3.0 L1). Each lists the workaround the port uses today.
    the scratch is `sandbox.vhd`, a fixed VHD (`layers.LCOWScratchFile`).
    Ask: honour the requested type.
 7. **No Plan9 shares in the VM service.** LCOW serves host directory bind
-   mounts over Plan9, so on Linux hosts they fail (the shim reports
-   `FailedPrecondition`). OpenVMM has virtio-fs; using it needs the guest
-   and GCS mount path to change. Not needed for the M5 exit tests.
+   mounts over Plan9. Worked around in the shim, with no guest or OpenVMM
+   change: the guest reaches the Plan9 server over vsock port 564, which
+   OpenVMM relays to a Unix socket, so the shim serves the shares itself
+   (`internal/plan9server`). No ask; virtio-fs remains an alternative if
+   performance needs it.
 8. **Only consomme NICs can be removed or updated through
    `ModifyResource`.** A tap-backed VMBus NIC can be hot-added (with the tap
    fd passed by name over the resource-passing protocol), but `REMOVE` goes

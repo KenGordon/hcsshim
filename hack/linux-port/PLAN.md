@@ -179,7 +179,7 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
   - Limits until later milestones:
     - Host-network pods need `io.microsoft.cri.skip-pod-networking: "true"`; GCS needs a network namespace otherwise (M5.6 adds networked pods).
     - Containers needed `supplemental_groups_policy: Strict` until D9 was resolved in M5.7.
-    - Host bind mounts fail (no Plan9 in OpenVMM; see Risks).
+    - Host bind mounts failed until M5.8 (no Plan9 in OpenVMM).
   - Later: upstream PR to containerd making the lcow snapshotter/differ build on Linux, then drop the proxy.
 - [x] **M5.6 Networking.** Done.
   - CRI sets up the pod's Linux network namespace with CNI as usual (`containerd.sh` writes a bridge + host-local + portmap + firewall config, `lcow0`, 10.99.0.0/24, NAT). The Linux network controller carries each CNI interface into the UVM the Kata way:
@@ -225,12 +225,21 @@ Sub-milestones. Each has an exit test run on the L1 from the Mac.
   - The M5.5/M5.6 exit tests pass on both versions (busybox, the networked pod, the named user, teardown with nothing left behind).
   - Not done: a Windows LCOW comparison run (M2.7) needs a Windows host.
 
+- [x] **M5.8 Host bind mounts (Plan9).** Done.
+  - OpenVMM has no Plan9 server, but the guest needs none from the VMM: GCS dials vsock port 564 and names the share in the 9P attach, and OpenVMM relays that port to a Unix socket. `internal/plan9server` serves the shares from the shim, so `AddPlan9`/`RemovePlan9` work on Linux hosts with no guest change.
+  - A router answers the 9P version handshake and hands each connection, by attach name, to that share's helper.
+  - Each helper is the shim re-executed, in a private mount namespace (virtiofsd-style). It mounts the share (read-only, or only `AllowedFiles` for single-file shares) under its name on a read-only tmpfs, `nosuid,nodev`, then chroots into it and serves 9P2000.L (`github.com/hugelgupf/p9`, Apache-2.0). A symlink in the share cannot reach host paths. Helpers exit with the shim (stdin EOF and `Pdeathsig`), and their mounts disappear with their namespaces.
+  - Linux attaches once per user on the same connection, so the helper serves the share under its own name rather than the router rewriting attach names.
+  - The guest kernel needs 9p built in (no modules in the initrd). With no access to the C-ACI kernel source here, `build-kernel.sh` builds the same Azure Linux kernel version from its public source, with the packaged config plus built-in `NET_9P`, `NET_9P_FD`, `9P_FS` and `BRIDGE`. The C-ACI 6.6 config already builds these in.
+  - Exit met: `cri/ctr-hostbind.json` lists a read-only directory, reads a single-file mount, is refused a write to the read-only mount, and writes to a writable mount that the host sees. Teardown, including `kill -9` of the shim, leaves no helper, mount or state.
+  - CRI's `/etc/hosts`, `/etc/hostname` and `/etc/resolv.conf` mounts are still dropped, for parity with Windows hosts, where CRI does not add them.
+
 Then confidential (M3/M4.4), as a separate step: SNP/IGVM boot through vmservice, `SecurityPolicy` in the sandbox options, and layer integrity. Re-examine the M5 choices (D6 layer format included) against the CCE policy requirements at that point.
 
 **Risks:**
 - vmservice completeness or stability on MSHV at the pinned OpenVMM.
 - Hot-remove of SCSI disks.
-- No Plan9 equivalent for host bind mounts: they fail with `FailedPrecondition` (M5.5). virtiofs may be an option; deferred.
+- Plan9 performance: the shim's 9P server (M5.8) is a pure-Go passthrough; virtio-fs is the fallback if it is too slow.
 - Per-process vsock stdio listeners.
 - Socket path length.
 - Stats without vmmem.

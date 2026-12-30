@@ -19,6 +19,7 @@ import (
 	"github.com/Microsoft/hcsshim/internal/log"
 	"github.com/Microsoft/hcsshim/internal/logfields"
 	"github.com/Microsoft/hcsshim/internal/openvmm"
+	"github.com/Microsoft/hcsshim/internal/plan9server"
 )
 
 // OpenVMMPathEnv names the environment variable with the openvmm binary to
@@ -46,10 +47,14 @@ type UtilityVM struct {
 	id   string
 	vmID guid.GUID
 	vm   *openvmm.VM
+	// stateDir is the VM's runtime directory (OpenVMM's sockets, Plan9).
+	stateDir string
 
 	mu          sync.Mutex
 	startedTime time.Time
 	stoppedTime time.Time
+	// plan9 serves the VM's Plan9 shares; started by the first AddPlan9.
+	plan9 *plan9server.Server
 }
 
 // Create starts an OpenVMM process for the VM and creates the VM, paused,
@@ -80,7 +85,7 @@ func Create(ctx context.Context, id string, config *hcsschema.ComputeSystem) (_ 
 	if err := vm.Create(ctx, req); err != nil {
 		return nil, fmt.Errorf("failed to create compute system: %w", err)
 	}
-	uvm := &UtilityVM{id: id, vmID: vmID, vm: vm}
+	uvm := &UtilityVM{id: id, vmID: vmID, vm: vm, stateDir: stateDir}
 	log.G(ctx).WithFields(logrus.Fields{
 		logfields.UVMID: id,
 		"runtime-id":    vmID.String(),
@@ -121,6 +126,13 @@ func (uvm *UtilityVM) Terminate(ctx context.Context) error {
 }
 
 func (uvm *UtilityVM) Close(ctx context.Context) error {
+	uvm.mu.Lock()
+	p9 := uvm.plan9
+	uvm.plan9 = nil
+	uvm.mu.Unlock()
+	if p9 != nil {
+		_ = p9.Close()
+	}
 	if err := uvm.vm.Close(ctx); err != nil {
 		return fmt.Errorf("failed to close utility VM: %w", err)
 	}
@@ -226,12 +238,48 @@ func (uvm *UtilityVM) RemoveDevice(context.Context, guid.GUID) error {
 	return notImplemented("assigned devices")
 }
 
-func (uvm *UtilityVM) AddPlan9(context.Context, hcsschema.Plan9Share) error {
-	return notImplemented("Plan9 shares")
+// AddPlan9 serves a host directory to the guest over Plan9. OpenVMM has no
+// Plan9 server, so the shim serves the shares itself on the vsock port the
+// guest connects to (see [plan9server]).
+func (uvm *UtilityVM) AddPlan9(ctx context.Context, share hcsschema.Plan9Share) error {
+	uvm.mu.Lock()
+	defer uvm.mu.Unlock()
+	if uvm.plan9 == nil {
+		ln, err := uvm.vm.ListenVsock(uint32(share.Port))
+		if err != nil {
+			return fmt.Errorf("listen for Plan9 connections: %w", err)
+		}
+		uvm.plan9 = plan9server.New(ln, filepath.Join(uvm.stateDir, "plan9"))
+	}
+	restrict := share.Flags&hcsschema.Plan9ShareFlagsRestrictFileAccess != 0
+	if restrict && len(share.AllowedFiles) == 0 {
+		return fmt.Errorf("Plan9 share %s restricts access but allows no files", share.Name)
+	}
+	s := plan9server.Share{
+		Name:     share.AccessName,
+		Path:     share.Path,
+		ReadOnly: share.Flags&hcsschema.Plan9ShareFlagsReadOnly != 0,
+	}
+	if restrict {
+		s.AllowedFiles = share.AllowedFiles
+	}
+	if err := uvm.plan9.Add(ctx, s); err != nil {
+		return fmt.Errorf("failed to add Plan9 share %s: %w", share.Name, err)
+	}
+	return nil
 }
 
-func (uvm *UtilityVM) RemovePlan9(context.Context, hcsschema.Plan9Share) error {
-	return notImplemented("Plan9 shares")
+func (uvm *UtilityVM) RemovePlan9(_ context.Context, share hcsschema.Plan9Share) error {
+	uvm.mu.Lock()
+	p9 := uvm.plan9
+	uvm.mu.Unlock()
+	if p9 == nil {
+		return fmt.Errorf("failed to remove Plan9 share %s: no shares", share.Name)
+	}
+	if err := p9.Remove(share.AccessName); err != nil {
+		return fmt.Errorf("failed to remove Plan9 share %s: %w", share.Name, err)
+	}
+	return nil
 }
 
 func (uvm *UtilityVM) AddVPMemDevice(context.Context, uint32, hcsschema.VirtualPMemDevice) error {

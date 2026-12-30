@@ -17,5 +17,8 @@ func checkHostSupported() error {
 	return nil
 }
 
+// runHelper does nothing: the shim has no helper processes on Windows.
+func runHelper() {}
+
 // setupServeLogging does nothing: logs are delivered through ETW.
 func setupServeLogging() error { return nil }
