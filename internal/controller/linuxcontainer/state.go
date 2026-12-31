@@ -24,6 +24,7 @@ package linuxcontainer
 //	StateNotCreated           │ Create fails during resource allocation or later │ StateInvalid
 //	StateCreated              │ Start succeeds                                   │ StateRunning
 //	StateCreated              │ Start fails                                      │ StateInvalid
+//	StateCreated              │ init process killed before Start                 │ StateStopped
 //	StateRunning              │ init process exits                               │ StateStopped
 //	StateRunning              │ Save freezes the source                          │ StateSourceMigrating
 //	StateStopped              │ (terminal — no further transitions)              │ —

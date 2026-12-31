@@ -1088,6 +1088,31 @@ func TestKillProcess_AllowedInPostCreatedStates(t *testing.T) {
 	}
 }
 
+// TestKillProcess_UnstartedContainerStops verifies that killing the init
+// process of a container that was never started stops the container and
+// releases its waiters, as runc does. Before, Wait on such a container
+// blocked until Delete, so containerd waited for an exit that never came.
+func TestKillProcess_UnstartedContainerStops(t *testing.T) {
+	t.Parallel()
+	c, _, _, _, guestCtrl := newContainerTestController(t)
+	c.state = StateCreated
+	c.processes[""] = process.New(testContainerID, "", nil, 0)
+	guestCtrl.EXPECT().Capabilities().Return(&gcs.LCOWGuestDefinedCapabilities{})
+
+	if err := c.KillProcess(t.Context(), "", 9, false); err != nil {
+		t.Fatalf("KillProcess() error = %v", err)
+	}
+	if c.state != StateStopped {
+		t.Errorf("state = %s, want %s", c.state, StateStopped)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c.Wait(ctx)
+	if ctx.Err() != nil {
+		t.Error("Wait() did not return after the unstarted container was stopped")
+	}
+}
+
 // TestKillProcess_TerminalStatesAreNoOp verifies that KillProcess short-circuits
 // when the container has already reached a terminal state (StateStopped or
 // StateInvalid). In these states, the underlying processes are gone and

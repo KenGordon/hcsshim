@@ -336,6 +336,7 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
     - macOS allows 16,384 threads per process (`kern.num_taskthreads`), so raising Go's limit only moves the ceiling.
     - This is a containerd-on-darwin limit for any runtime, not an LCOW one. It goes on the MAC9 containerd list.
     - After the restart, containerd recovered all 40 pods and their 8 running VMs; removing them left nothing behind.
+    - One pod from that run would not go away: containerd died between creating a container's task and starting it, and after the restart CRI's kill of that task waited forever. The shim never reported an exit for a created-but-unstarted init process, unlike runc's shim. It now does (`linuxcontainer.KillProcess` stops the container, and `killInternal` publishes the `TaskExit`), and the fix applies on every host. The crash also left the 68 scratch `sandbox.vhd` directories it had in flight. containerd no longer knew them, and the lcow snapshotter has no cleanup hook to remove them, so they were deleted by hand.
   - **Walkthrough.** `demo-ubuntu.sh` runs the Linux port's Ubuntu walkthrough on the Mac through CRI: pull into the lcow snapshotter, pod, container, `apt`, ping, HTTPS, stats, Plan9 bind mounts and teardown. `ExecutiveSummary.md` now leads with OpenVMM-HVF and quotes the transcript.
   - **Exit met.** Every failure is classified above. After the full critest run and the demo, no shim, OpenVMM process, VM state directory, socket or scratch snapshot is left.
 

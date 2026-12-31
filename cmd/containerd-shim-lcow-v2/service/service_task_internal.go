@@ -25,6 +25,7 @@ import (
 	"github.com/Microsoft/hcsshim/pkg/ctrdtaskapi"
 	eventstypes "github.com/containerd/containerd/api/events"
 	"github.com/containerd/containerd/api/runtime/task/v3"
+	containerdtypes "github.com/containerd/containerd/api/types/task"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/typeurl/v2"
 	"github.com/opencontainers/runtime-spec/specs-go"
@@ -448,6 +449,16 @@ func (s *Service) killInternal(ctx context.Context, request *task.KillRequest) (
 		}
 	}
 
+	// Killing the init process of a container that was never started ends
+	// the container (see KillProcess). No handleInitProcessExit runs for it,
+	// so the exit is published here, as runc's shim does.
+	var unstartedInit *process.Controller
+	if request.ExecID == "" {
+		if p, err := ctrCtrl.GetProcess(""); err == nil && p.Status(false).Status == containerdtypes.Status_CREATED {
+			unstartedInit = p
+		}
+	}
+
 	// Fan out kill to all workload containers and the target container concurrently.
 	killGroup := errgroup.Group{}
 	for _, workloadCtr := range workloadContainers {
@@ -463,6 +474,18 @@ func (s *Service) killInternal(ctx context.Context, request *task.KillRequest) (
 	// Wait for all kill to complete.
 	if err = killGroup.Wait(); err != nil {
 		return nil, err
+	}
+
+	if unstartedInit != nil {
+		if status := unstartedInit.Status(true); status.Status == containerdtypes.Status_STOPPED {
+			s.send(&eventstypes.TaskExit{
+				ContainerID: request.ID,
+				ID:          status.ExecID,
+				Pid:         status.Pid,
+				ExitStatus:  status.ExitStatus,
+				ExitedAt:    status.ExitedAt,
+			})
+		}
 	}
 
 	return &emptypb.Empty{}, nil

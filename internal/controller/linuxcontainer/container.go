@@ -596,7 +596,19 @@ func (c *Controller) KillProcess(ctx context.Context, execID string, signal uint
 	if err != nil {
 		return err
 	}
-	return targetProcess.Kill(ctx, signalOptions)
+	if err := targetProcess.Kill(ctx, signalOptions); err != nil {
+		return err
+	}
+
+	// Killing the init process of a container that was never started ends
+	// the container, as with runc: the init process is aborted (it never
+	// ran), and waiters on the container are released. handleInitProcessExit,
+	// which does this for a started container, only runs from Start.
+	if execID == "" && c.state == StateCreated {
+		c.state = StateStopped
+		c.closeContainer()
+	}
+	return nil
 }
 
 // DeleteProcess removes the process identified by execID and returns its last status.

@@ -13,12 +13,14 @@ import (
 
 	"github.com/Microsoft/hcsshim/cmd/containerd-shim-lcow-v2/service/mocks"
 	"github.com/Microsoft/hcsshim/cmd/containerd-shim-runhcs-v1/stats"
+	"github.com/Microsoft/hcsshim/internal/controller/process"
 	"github.com/Microsoft/hcsshim/internal/controller/vm"
 	hcsschema "github.com/Microsoft/hcsshim/internal/hcs/schema2"
 	"github.com/Microsoft/hcsshim/internal/protocol/guestresource"
 	"github.com/Microsoft/hcsshim/pkg/annotations"
 	"github.com/Microsoft/hcsshim/pkg/ctrdtaskapi"
 
+	eventstypes "github.com/containerd/containerd/api/events"
 	task "github.com/containerd/containerd/api/runtime/task/v3"
 	containerdtypes "github.com/containerd/containerd/api/types/task"
 	"github.com/containerd/errdefs"
@@ -656,6 +658,44 @@ func TestKill_Success(t *testing.T) {
 		All:    false,
 	}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestKill_UnstartedInitPublishesExit verifies that killing the init process
+// of a container that was created but never started publishes a TaskExit.
+// No exit watcher runs for such a process, so without this event containerd
+// would wait for the exit forever.
+func TestKill_UnstartedInitPublishesExit(t *testing.T) {
+	svc, _ := newTestService(t)
+
+	mockCtr := mocks.NewMockcontainerController(gomock.NewController(t))
+	swapGetContainerController(t, mockCtr)
+
+	initProc := process.New("ctr-1", "", nil, 0)
+	if err := initProc.Create(context.Background(), &process.CreateOptions{}); err != nil {
+		t.Fatalf("create process: %v", err)
+	}
+	mockCtr.EXPECT().GetProcess("").Return(initProc, nil)
+	mockCtr.EXPECT().KillProcess(gomock.Any(), "", uint32(9), false).DoAndReturn(
+		func(ctx context.Context, _ string, _ uint32, _ bool) error {
+			return initProc.Kill(ctx, nil)
+		})
+
+	if _, err := svc.killInternal(context.Background(), &task.KillRequest{ID: "ctr-1", Signal: 9}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	select {
+	case evt := <-svc.events:
+		exit, ok := evt.(*eventstypes.TaskExit)
+		if !ok {
+			t.Fatalf("event = %T, want *TaskExit", evt)
+		}
+		if exit.ContainerID != "ctr-1" || exit.ID != "" {
+			t.Errorf("TaskExit = {ContainerID:%q ID:%q}, want {ContainerID:\"ctr-1\" ID:\"\"}", exit.ContainerID, exit.ID)
+		}
+	default:
+		t.Fatal("no TaskExit published")
 	}
 }
 
