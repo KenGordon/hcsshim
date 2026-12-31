@@ -15,3 +15,7 @@ func hostOSBuild() uint16 { return math.MaxUint16 }
 // component, so the guest has no "hyperv" PTP clock and GCS would fail to
 // start its time sync service.
 const defaultDisableTimeSync = true
+
+// kernelDirectBootOnArch reports whether the VMM can boot the kernel
+// directly on this architecture: OpenVMM can on amd64 and arm64.
+func kernelDirectBootOnArch() bool { return true }

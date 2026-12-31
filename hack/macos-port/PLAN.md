@@ -269,10 +269,23 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
     - `amdsevsnp/report_other.go`: a stub.
   - **Exit met.** `hvf-probe.sh -vmmanager -container-test` boots through `vmmanager.Create` (which starts OpenVMM itself) and `guestmanager`. GCS is connected 0.87 s after Create, and the busybox container prints `hello from lcow` 196 ms after start. Then terminate and close. `killtest.sh` SIGKILLs gcsprobe with the guest up: OpenVMM is gone 2 s later.
 
-    After a forced kill only the state directory is left. As on Linux, the shim's `delete` (`terminateVM`) removes it (MAC4).
+    After a forced kill only the state directory is left. As on Linux, the shim's `delete` (`terminateVM`) removes it (checked in MAC4).
   - **Tests.** The touched packages pass on macOS (`go test`) and on Linux, as root in a Linux `container`. The exception is `TestTapForInterface`, which needs the tc ingress qdisc that Apple's stock `container` kernel lacks; it fails the same way before this change.
 
-Not yet done: the shim under containerd and the snapshotter on darwin (MAC4–MAC5), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC4 (done): the shim runs under containerd on macOS.**
+  - `deploy-shim.sh` builds the shim into `~/hcsshim-macos-port/shim`, copies and signs `openvmm` beside it, stages the standard guest as `LinuxBootFiles/{kernel,initrd.img}`, writes `base-spec.json` (containerd's `linux/arm64` default plus an empty `windows` section, D9), and writes the `lcow` handler (`podsandbox`, snapshotter `lcow`, `io.microsoft.*` annotations, `SandboxPlatform linux/arm64`). `deploy-snapshotter.sh` runs the lcow snapshotter as the user, with Homebrew `e2fsprogs` on its PATH, and registers it with linux/arm64 unpack entries. The snapshotter builds for darwin unchanged apart from its tags, so this part of MAC5 came early.
+  - **Darwin CRI builds the pause container's spec for darwin** whatever the handler. `podsandbox`'s `Platform()` is the darwin default, so the sandbox spec has annotations only: no `linux` section, no process args, no `base_runtime_spec`, and none of the pod's own annotations (no `PodAnnotations` passthrough). Ordinary containers do get the handler's (Linux) base spec. The shim's `prepareCRISpec` now completes such a sandbox spec (`completeSandboxSpec`):
+    - containerd's default Linux namespaces plus a cgroup namespace, and its masked and read-only paths;
+    - `/pause`, cwd `/`, the default PATH;
+    - the CRI default mounts, with a single `/sys/fs/cgroup` mount (the policy list has both cgroup and cgroup2 there, and runc then fails with `EBUSY`);
+    - `io.microsoft.cri.skip-pod-networking`, because such a pod has no network namespace (until MAC6).
+
+    It only acts on a sandbox spec without a `linux` section, so Linux and Windows hosts are unaffected. The proper fix is in containerd (MAC9 ask): the sandbox platform and spec should follow the runtime handler's target platform.
+  - `kernelDirectBootOnArch()`: the arm64 exclusion from kernel direct boot is a Hyper-V limit, so it now applies on Windows only; OpenVMM always boots the kernel directly.
+  - **Fix (Linux port too):** a shim whose implicit-sandbox VM failed to be created ignored containerd's `Shutdown` and stayed running, because the implicit sandbox was only recorded after `CreateVM` succeeded. It is now recorded before.
+  - **Exit met.** `cri-smoke.sh 10` runs a pod, starts busybox in it (`hello from lcow` in `crictl logs`, `crictl exec … uname -r`), stops and removes the pod, and checks that no shim, OpenVMM process, VM state directory or shim socket is left: 10 iterations in 37 s. SIGKILLing the shim of a running pod leaves no OpenVMM, and `stopp`/`rmp` then leave nothing. A forced VM-create failure leaves no shim.
+
+Not yet done: the Ubuntu image (MAC5), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 
@@ -344,6 +357,7 @@ Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5
 - **containerd:**
   - honour the platform in `runtime_platforms` for CRI pulls, so a VM runtime on darwin can pull `linux/arm64` images through CRI. It is a small change in `internal/cri/server/images/image_pull.go`, with an obvious need.
   - let a VM runtime report the pod IP on darwin (a sandboxer-reported IP), since darwin CRI treats every pod as host-network.
+  - build the `podsandbox` pause container's spec for the runtime handler's target platform (`runtime_platforms` / the handler's base spec and pod annotations), not the host's. On darwin it gets a darwin spec with no `linux` section, args or pod annotations; the shim works around it (MAC4).
 - **OpenVMM:** whatever the HVF backend needed (MAC3–MAC8), and its GIC system-register gaps.
 - **hcsshim:** the darwin build of the shim and snapshotter.
 - **Apple:** re-tier [APPLE-ASKS.md](APPLE-ASKS.md) for the OpenVMM path. Block hot-plug (A1) is a Virtualization.framework gap that OpenVMM on Hypervisor.framework doesn't have; a confidential VM mode (A2) remains.

@@ -66,3 +66,41 @@ func TestPrepareCRISpec_Sandbox(t *testing.T) {
 		t.Errorf("DNS = %+v, want %+v", got, want)
 	}
 }
+
+func TestCompleteSandboxSpec(t *testing.T) {
+	// As containerd's CRI on macOS builds it: annotations only.
+	spec := &specs.Spec{Annotations: map[string]string{"io.kubernetes.cri.container-type": "sandbox"}}
+	completeSandboxSpec(context.Background(), spec)
+	if spec.Linux == nil {
+		t.Fatal("no Linux section")
+	}
+	if !reflect.DeepEqual(spec.Process.Args, pauseCommand) {
+		t.Errorf("args %v, want %v", spec.Process.Args, pauseCommand)
+	}
+	cgroupNS := false
+	for _, ns := range spec.Linux.Namespaces {
+		cgroupNS = cgroupNS || ns.Type == specs.CgroupNamespace
+	}
+	if !cgroupNS {
+		t.Error("no cgroup namespace")
+	}
+	cgroupMounts := 0
+	for _, m := range spec.Mounts {
+		if m.Destination == "/sys/fs/cgroup" {
+			cgroupMounts++
+		}
+	}
+	if cgroupMounts != 1 {
+		t.Errorf("%d mounts at /sys/fs/cgroup, want 1", cgroupMounts)
+	}
+	if spec.Annotations[annotations.SkipPodNetworking] != "true" {
+		t.Error("pod networking not skipped")
+	}
+
+	// A spec with a Linux section, as from CRI on Linux, is left alone.
+	linux := &specs.Spec{Linux: &specs.Linux{}, Process: &specs.Process{Args: []string{"/pause"}}}
+	completeSandboxSpec(context.Background(), linux)
+	if linux.Mounts != nil || linux.Annotations != nil {
+		t.Errorf("spec with a Linux section changed: %+v", linux)
+	}
+}

@@ -69,6 +69,10 @@ func (s *Service) startImplicitSandbox(ctx context.Context, sandboxID string, re
 		s.mu.Unlock()
 		return fmt.Errorf("sandbox already exists with ID %s", s.sandboxID)
 	}
+	// Recorded before the VM is created so that, if creation fails, the
+	// TaskService.Shutdown that containerd then sends still ends this shim.
+	s.sandboxID = sandboxID
+	s.implicitSandbox = true
 	err := s.vmController.CreateVM(ctx, &vm.CreateOptions{
 		ID:          fmt.Sprintf("%s@vm", sandboxID),
 		Owner:       ShimName,
@@ -76,13 +80,10 @@ func (s *Service) startImplicitSandbox(ctx context.Context, sandboxID string, re
 		ShimOpts:    shimOpts,
 		SandboxSpec: &vmsandbox.Spec{Annotations: spec.Annotations},
 	})
+	s.mu.Unlock()
 	if err != nil {
-		s.mu.Unlock()
 		return fmt.Errorf("failed to create VM: %w", err)
 	}
-	s.sandboxID = sandboxID
-	s.implicitSandbox = true
-	s.mu.Unlock()
 
 	log.G(ctx).WithField("sandboxID", sandboxID).Info("created sandbox VM for the sandbox container")
 	if err := s.vmController.StartVM(ctx, &vm.StartOptions{

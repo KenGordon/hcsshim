@@ -13,7 +13,23 @@ Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`b
 | `containerd.sh` | Builds containerd v2.4.4 for darwin from a pinned commit, fetches crictl/critest, and runs a private containerd as the user (`fetch`, `start`, `stop`, `status`, `pull`, `ctr`, `crictl`, `critest`). |
 | `hvf-probe.sh`, `kernel-hv.config` | D-M10/MAC3: runs the standard (Hyper-V device model) guest on OpenVMM's Hypervisor.framework backend, driven by gcsprobe through the VM service (`-scsi-test`, `-container-test`), or with `-vmmanager` through the shim's `vmmanager`/`guestmanager`. |
 | `killtest.sh` | MAC3: SIGKILLs `gcsprobe -vmmanager` with the guest up and checks that OpenVMM goes too (the darwin lifeline). |
-| `stub-shim.sh`, `cri/` | MAC0 stub runtime handler and pod configs. |
+| `deploy-snapshotter.sh` | MAC4: builds and runs the lcow snapshotter as the user and registers it (and its differ) with the private containerd. |
+| `deploy-shim.sh` | MAC4: builds the shim, places a signed `openvmm` and the standard guest's boot files beside it, and writes the `lcow` runtime handler. Restart containerd after the first run. |
+| `cri-smoke.sh [n]` | MAC4: runs a pod with a busybox container through CRI `n` times and checks that teardown leaves nothing behind. |
+| `stub-shim.sh`, `cri/` | MAC0 stub runtime handler; pod and container configs. |
+
+## Running a pod
+
+```sh
+hack/macos-port/containerd.sh start
+hack/macos-port/deploy-snapshotter.sh
+hack/macos-port/deploy-shim.sh
+hack/macos-port/containerd.sh stop; hack/macos-port/containerd.sh start   # picks up the lcow handler
+hack/macos-port/containerd.sh pull docker.io/library/busybox:1.37 lcow
+hack/macos-port/cri-smoke.sh
+```
+
+`containerd.sh crictl …` drives the same pod by hand (`runp -r lcow cri/pod.json`, `create <pod> cri/ctr-busybox.json cri/pod.json`, `start`, `logs`, `exec`, `stopp`, `rmp`). CRI pulls use the darwin platform, so pull Linux images with `containerd.sh pull <ref> lcow` first.
 | `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |
 
 ## Disk scheme end to end

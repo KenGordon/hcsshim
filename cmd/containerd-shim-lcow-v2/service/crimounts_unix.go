@@ -14,6 +14,8 @@ import (
 
 	"github.com/Microsoft/hcsshim/internal/controller/network"
 	"github.com/Microsoft/hcsshim/internal/oci"
+	"github.com/Microsoft/hcsshim/pkg/annotations"
+	"github.com/Microsoft/hcsshim/pkg/securitypolicy"
 )
 
 // criStateDir is the path element of the directories that containerd's CRI
@@ -36,9 +38,11 @@ var devShmMount = specs.Mount{
 //     and asks for a new network namespace instead of the host path;
 //   - the pod's DNS configuration, from the resolv.conf CRI generated for the
 //     sandbox, is returned in the context for the network controller;
-//   - CRI's host-file mounts are rewritten (rewriteCRIHostMounts).
+//   - CRI's host-file mounts are rewritten (rewriteCRIHostMounts);
+//   - a sandbox spec without a Linux section is completed (completeSandboxSpec).
 func prepareCRISpec(ctx context.Context, spec *specs.Spec) context.Context {
 	if ct, _, err := oci.GetSandboxTypeAndID(spec.Annotations); err == nil && ct == oci.KubernetesContainerTypeSandbox {
+		completeSandboxSpec(ctx, spec)
 		if netNS, _ := podNetworkNamespace(spec); netNS != "" {
 			if spec.Windows == nil {
 				spec.Windows = &specs.Windows{}
@@ -70,6 +74,75 @@ func prepareCRISpec(ctx context.Context, spec *specs.Spec) context.Context {
 	}
 	rewriteCRIHostMounts(ctx, spec)
 	return ctx
+}
+
+// pauseCommand is the pause image's entrypoint (registry.k8s.io/pause).
+var pauseCommand = []string{"/pause"}
+
+// completeSandboxSpec gives a sandbox (pause) container spec without a Linux
+// section the Linux defaults that CRI uses on a Linux host. containerd's CRI
+// on macOS builds the sandbox spec for darwin whatever the runtime handler:
+// no Linux section, no process arguments (it does not read the pause image's
+// entrypoint), the handler's base_runtime_spec is not applied to it, and the
+// pod's annotations are not passed through. Such a pod has no network
+// namespace either, so the sandbox is marked to skip pod networking, which
+// GCS otherwise requires a namespace for.
+// Ordinary containers get the base spec, which deploy-shim.sh makes a Linux
+// one, so only the sandbox needs this.
+func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
+	if spec.Linux != nil {
+		return
+	}
+	log.G(ctx).Debug("completing a sandbox spec without a Linux section (containerd CRI on macOS)")
+	// As containerd's default Linux spec (pkg/oci), with a cgroup namespace
+	// as CRI adds on a cgroup v2 host, which the guest is.
+	spec.Linux = &specs.Linux{
+		Namespaces: []specs.LinuxNamespace{
+			{Type: specs.PIDNamespace},
+			{Type: specs.IPCNamespace},
+			{Type: specs.UTSNamespace},
+			{Type: specs.MountNamespace},
+			{Type: specs.NetworkNamespace},
+			{Type: specs.CgroupNamespace},
+		},
+		MaskedPaths: []string{
+			"/proc/acpi", "/proc/asound", "/proc/interrupts", "/proc/kcore", "/proc/keys",
+			"/proc/latency_stats", "/proc/timer_list", "/proc/timer_stats", "/proc/sched_debug",
+			"/sys/firmware", "/sys/devices/virtual/powercap", "/proc/scsi",
+		},
+		ReadonlyPaths: []string{"/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"},
+	}
+	if spec.Process == nil {
+		spec.Process = &specs.Process{}
+	}
+	if len(spec.Process.Args) == 0 {
+		spec.Process.Args = pauseCommand
+	}
+	if spec.Process.Cwd == "" {
+		spec.Process.Cwd = "/"
+	}
+	if len(spec.Process.Env) == 0 {
+		spec.Process.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+	}
+	if spec.Root == nil {
+		spec.Root = &specs.Root{Path: "rootfs"}
+	}
+	if len(spec.Mounts) == 0 {
+		// The policy defaults list /sys/fs/cgroup as both cgroup and cgroup2,
+		// to match either; a spec has only CRI's "cgroup" mount, which runc
+		// mounts as cgroup2 on a cgroup v2 host.
+		for _, m := range securitypolicy.DefaultCRIMounts() {
+			if m.Type != "cgroup2" {
+				spec.Mounts = append(spec.Mounts, m)
+			}
+		}
+	}
+	if spec.Annotations == nil {
+		spec.Annotations = map[string]string{}
+	}
+	if _, ok := spec.Annotations[annotations.SkipPodNetworking]; !ok {
+		spec.Annotations[annotations.SkipPodNetworking] = "true"
+	}
 }
 
 // readResolvConf reads the name servers and search domains in a resolv.conf.

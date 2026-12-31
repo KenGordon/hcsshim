@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 // containerd-lcow-snapshotter serves the "lcow" snapshotter and differ to
 // containerd as proxy plugins on Linux hosts, so that images are unpacked in
