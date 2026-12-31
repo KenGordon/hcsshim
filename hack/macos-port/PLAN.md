@@ -339,7 +339,13 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
   - **Walkthrough.** `demo-ubuntu.sh` runs the Linux port's Ubuntu walkthrough on the Mac through CRI: pull into the lcow snapshotter, pod, container, `apt`, ping, HTTPS, stats, Plan9 bind mounts and teardown. `ExecutiveSummary.md` now leads with OpenVMM-HVF and quotes the transcript.
   - **Exit met.** Every failure is classified above. After the full critest run and the demo, no shim, OpenVMM process, VM state directory, socket or scratch snapshot is left.
 
-Not yet done: the upstream asks (MAC9), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC9 (done): upstream asks.** [UPSTREAM-ASKS.md](UPSTREAM-ASKS.md) lists, with evidence and a rating for each:
+  - **containerd:** the four CRI patches ready to propose (MAC8), and three asks without a patch: a pod IP and port mappings for VM runtimes on darwin, container I/O that doesn't hold a thread per FIFO, and a Linux pause spec.
+  - **OpenVMM:** the timesync IC, the Consomme ICMP fix and the SCSI-controller patch, and the HVF GICv3 register gap (`openvmm-gaps.md` item 11).
+  - **hcsshim:** the `macos-port` branch, with the changes reviewers should see separately.
+  - **Apple:** [APPLE-ASKS.md](APPLE-ASKS.md) is re-tiered for the OpenVMM path. A confidential VM mode (A2) is the one ask; block hot-plug (A1) and the rest are VZ-track only.
+
+Not yet done: proposing the patches upstream, and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 

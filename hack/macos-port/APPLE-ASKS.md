@@ -1,6 +1,27 @@
-# Asks for Apple: Virtualization.framework and container support
+# Asks for Apple: virtualization and container support
 
-The macOS port of hcsshim runs Linux containers from unmodified containerd and crictl. It uses a per-pod Linux utility VM (UVM) on Virtualization.framework (VZ), driven by a small Swift helper (`vzvmm`), as described in [PLAN.md](PLAN.md). Windows (HCS) and Linux (OpenVMM) run the same design.
+The macOS port of hcsshim runs Linux containers from upstream containerd and crictl, in a per-pod Linux utility VM (UVM), as described in [PLAN.md](PLAN.md). Windows (HCS) and Linux (OpenVMM) run the same design.
+
+## Re-tiered for the OpenVMM path (MAC9)
+
+The port now runs on **OpenVMM over Hypervisor.framework** with the standard LCOW guest (decision D-M10, working end to end since MAC8). Virtualization.framework (VZ), with the Swift helper `vzvmm`, is a deferred secondary track. That changes what we need from Apple:
+
+| Item | On the OpenVMM path | Why |
+|---|---|---|
+| **A2: a confidential VM mode** | **The one ask.** | Confidential containers need hardware isolation and attestation, whatever the VMM. |
+| A1: block-device hot-plug | Not needed | OpenVMM emulates VMBus SCSI, with hot-plug, on Hypervisor.framework. The VZ disk-file workaround isn't used. It comes back only if the VZ track resumes. |
+| N1: a paravirtual clock | Not needed | OpenVMM's Hyper-V timesync IC keeps the guest clock (a patch to OpenVMM's VM service, not an Apple ask). |
+| N2: VM networking without the restricted entitlement | Not needed | OpenVMM's Consomme NAT gives each VM a network through ordinary sockets, with no entitlement. |
+| N3, N5: a non-Swift control interface; hybrid vsock | Not needed | The shim drives OpenVMM over its VM service; OpenVMM relays hvsocket ports to Unix sockets. |
+| N4, N6, N7, N10 | Not needed | VZ-specific. |
+| N8: Containerization's VM layer for containerd | Not needed | Strategic only. |
+| N9: virtualization on hosted macOS CI | Still useful | It applies to Hypervisor.framework too, but self-hosted runners work. |
+
+Hypervisor.framework itself has given the port everything it needed. OpenVMM's HVF backend doesn't use the in-kernel GIC yet (GICv3 register warnings), but that is OpenVMM's to fix ([UPSTREAM-ASKS.md](UPSTREAM-ASKS.md)), not Apple's.
+
+So the message to Apple is short: **confidential VMs on Apple silicon (A2)**. The rest of this document is the VZ-track analysis, kept for the day the VZ track resumes.
+
+## The VZ track analysis
 
 Each item below was judged on three things:
 - **Essential:** does the port, or an important use of it, depend on it?
@@ -9,7 +30,7 @@ Each item below was judged on three things:
 
 The facts come from macOS 27.3.1, Virtualization.framework, `container` 1.8.0 and public documentation.
 
-## Where we genuinely need Apple
+### Where we genuinely need Apple
 
 Only Apple can fix these, and the workaround is nasty or doesn't exist.
 
@@ -18,7 +39,7 @@ Only Apple can fix these, and the workaround is nasty or doesn't exist.
 | **A1** | **Hot-plug of block devices on a running VM:** attach and detach virtio-blk (or another block) devices after `start()`, with read-only and caching/sync options. | **Yes.** Every container start attaches image layers and a scratch disk to the running UVM; this is how hcsshim works on HCS and OpenVMM. | **Nasty.** Layers and scratch are hard-linked into a virtio-fs share and loop-mounted in the guest (D-M2). Every uncached read is a FUSE round trip. It needs our own guest code for device arrival and removal (`scsi_vz.go`) and a same-volume restriction for hard links. Host-side file semantics stand in for a device, which complicates any confidential story. | VZ devices are fixed when the VM is configured; only USB mass storage can be attached at runtime, and it is slow and unsuitable. Nothing outside the framework can add a virtio device. |
 | **A2** | **A confidential VM mode on Apple silicon:** guest memory isolated from the host, measured launch (kernel, initrd, command line) and a remote attestation report the guest can request, as with SEV-SNP and TDX. | **Yes, for confidential containers** (C-ACI parity). Not needed for the basic port. | **None.** The guest already runs dm-verity, dm-crypt and Rego policy unchanged (hook: `scsi.AttachCheck`), and layer integrity holds. But without hardware isolation and attestation, no confidentiality claim is possible. | It needs a hardware and hypervisor root of trust. |
 
-## Nice to have
+### Nice to have
 
 **Do not raise these proactively.** Asking a partner team for things we don't need costs credibility. Only A1 and A2 go to Apple. This section is a record of the workarounds we live with, and it lists what we would mention only if Apple asks what else would help. The workaround column says which are merely *tolerable* (N1, N2) and which are *good* (N3 onwards); N1 and N2 are the only ones worth mentioning even then.
 
@@ -35,7 +56,7 @@ Only Apple can fix these, and the workaround is nasty or doesn't exist.
 | N9 | Nested virtualization on hosted macOS CI runners, or guidance for headless VZ in CI. | Self-hosted Apple-silicon runners for `vzvmm` and boot tests. Unit tests and builds run anywhere. | Good |
 | N10 | A host-chosen action on guest reset (stop instead of restart), like OpenVMM's `GuestPowerActions` or HCS. Today a Linux guest that panics with `panic=-1` reboots in place and the VM is never reported stopped (seen in MAC1). | A reset drops every guest vsock connection, so the host treats the loss of the GCS bridge as VM exit and tears the VM down (VZ track V2 in PLAN.md). | Good |
 
-## Bugs and polish to report (issues, not asks)
+### Bugs and polish to report (issues, not asks)
 
 | # | Issue |
 |---|---|
@@ -43,7 +64,7 @@ Only Apple can fix these, and the workaround is nasty or doesn't exist.
 | R2 | `container`: Homebrew builds report `commit: unspeci` in `--version`, and the downloaded kernel and init image are not checksum-pinned. That makes reproducible builds harder; we pin every other input by sha256. |
 | R3 | `container`: document the kernel configuration that `vminitd` needs (for example `binfmt_misc` and cgroup v2 controllers), so custom kernels can be checked before they boot. |
 
-## Withdrawn
+### Withdrawn
 
 - **Device-mapper (dm-verity, dm-crypt) in the default `container` kernel.** Custom kernels are supported, and our own guest kernel has dm built in. Verity layers are built and measured on the macOS host by `tar2ext4`/`integrity-vhd` (plain Go), so a Linux build environment doesn't need dm-verity. It was only wanted for running the guest mount test inside a `container` VM, and `container run -k` with our kernel does that.
 - **Compressed arm64 kernel images in `VZLinuxBootLoader`.** We ship the uncompressed `Image`. It's bigger, but that doesn't matter.
@@ -51,7 +72,7 @@ Only Apple can fix these, and the workaround is nasty or doesn't exist.
 - **Network device hot-plug.** Not needed: with one UVM per pod, the NIC is configured at boot.
 - **Runtime hot-plug on the Containerization VZ backend** (apple/containerization #767). This is the same as A1 and N4 from the container side.
 
-## Already good (no ask)
+### Already good (no ask)
 
 - **Loop devices on virtio-fs files work.** Direct I/O is kept, and read-only shares are enforced on the host. The disk scheme rests on this.
 - **Custom guest kernels** boot under VZ and under `container run -k`.

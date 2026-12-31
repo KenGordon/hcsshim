@@ -63,3 +63,9 @@ Azure Linux 3.0 L1). Each lists the workaround the port uses today.
     `ip_len` excluding the header; Consomme forwarded it unchanged, so the
     guest saw a malformed packet. **Fix (proposed upstream):**
     `hack/macos-port/openvmm-patches/0001-…` restores the header on macOS.
+11. **The HVF backend doesn't handle the GICv3 CPU-interface registers**
+    (macOS port). Every boot logs "unknown system register" for
+    `ICC_CTLR_EL1`, `ICC_PMR_EL1`, `ICC_IGRPEN1_EL1` and `ICC_BPR1_EL1`:
+    reads return zero and writes are ignored. Interrupts work and the guest
+    runs normally. Hypervisor.framework has an in-kernel GIC since macOS 15
+    (`hv_gic_*`). Ask: report it with the log.

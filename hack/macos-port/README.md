@@ -1,6 +1,6 @@
 # hack/macos-port
 
-Work towards running hcsshim's LCOW stack on macOS with Virtualization.framework. Start with [ExecutiveSummary.md](ExecutiveSummary.md). See [PLAN.md](PLAN.md) for the plan and status, and [APPLE-ASKS.md](APPLE-ASKS.md) for what we need from Apple.
+Running hcsshim's LCOW stack on macOS: OpenVMM on Hypervisor.framework with the standard guest, and Virtualization.framework as a deferred track. Start with [ExecutiveSummary.md](ExecutiveSummary.md). See [PLAN.md](PLAN.md) for the plan, status and results, [UPSTREAM-ASKS.md](UPSTREAM-ASKS.md) for what the port needs from containerd, OpenVMM, hcsshim and Apple, and [APPLE-ASKS.md](APPLE-ASKS.md) for the Apple analysis.
 
 Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`brew install container && container system start`). Outputs go to `out/macos-port/` (ignored by Git).
 

@@ -516,7 +516,7 @@ $S/state/disks/rw:
 
 ## Where it stands
 
-- **Done** (milestones MAC0–MAC8 in [PLAN.md](PLAN.md)):
+- **Done** (milestones MAC0–MAC9 in [PLAN.md](PLAN.md)):
   - a private containerd 2.4.4, crictl and critest on the Mac;
   - local builds of the guest initrd, rootfs and kernel;
   - the shim's VM backend on OpenVMM-HVF;
@@ -525,7 +525,11 @@ $S/state/disks/rw:
   - Consomme networking;
   - Plan9 host bind mounts;
   - critest and the walkthrough above.
-- **Next (MAC9):** upstream the fixes the port needed. These are the four containerd CRI patches, the two OpenVMM patches (the timesync IC in the VM service, and Consomme's ICMP on macOS) and the darwin build of the shim. The asks list also includes a pod IP for VM runtimes on darwin CRI and the confidential-VM ask for Apple ([APPLE-ASKS.md](APPLE-ASKS.md)).
+- **Upstream asks (MAC9):** [UPSTREAM-ASKS.md](UPSTREAM-ASKS.md).
+  - **containerd:** four CRI patches ready to propose, plus a pod IP and port mappings for VM runtimes on darwin, and FIFO I/O that doesn't hold a thread per pipe.
+  - **OpenVMM:** two patches (timesync IC and Consomme ICMP) and the HVF GIC register gap.
+  - **hcsshim:** this branch.
+  - **Apple:** one ask, a confidential VM mode ([APPLE-ASKS.md](APPLE-ASKS.md), re-tiered: block hot-plug is only needed on the VZ track).
 - **Known gaps:**
   - no host port forwarding into pods yet (Consomme supports it, but it isn't wired to CRI);
   - CRI reports no pod IP on darwin;
