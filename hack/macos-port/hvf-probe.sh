@@ -13,8 +13,10 @@
 #   - its kernel: MP_OUT=$PWD/out/macos-port-hv MP_KERNEL_FRAGMENT=hack/macos-port/kernel-hv.config build-kernel.sh
 #   - mkfs.ext4 on the host for test disks (brew install e2fsprogs).
 #
-# Usage: hvf-probe.sh [gcsprobe args...]   for example -scsi-test, or
+# Usage: hvf-probe.sh [-vmmanager] [gcsprobe args...]   for example -scsi-test, or
 #        -container-test <archive from `containerd.sh ctr -n k8s.io images export --platform linux/arm64`>
+#   -vmmanager  boot through the shim's vmmanager and guestmanager (which start
+#               OpenVMM themselves) instead of driving the VM service directly
 # Output: $MP_STATE/runs/hvf<time>/ (openvmm.log, probe.log, vsock-<port>.log)
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -43,11 +45,22 @@ head -c "$pad" /dev/zero >> "$run/initrd.img"
 install -m 0755 "$MP_ROOT/hack/linux-port/startup_2056.sh" "$run/stage/startup_2056.sh"
 (cd "$run/stage" && echo startup_2056.sh | cpio -o -H newc -R 0:0 --quiet) >> "$run/initrd.img"
 
+rc=0
+if [[ ${1:-} == -vmmanager ]]; then
+    shift
+    "$run/gcsprobe" -vmmanager -openvmm "$run/openvmm" -timeout "${seconds}s" -entropy-port 1 \
+        -log-port 2056 -log-port 2058 -log-port 109 -log-dir "$run" \
+        -kernel "$kernel" -initrd "$run/initrd.img" -cmdline "panic=-1 rdinit=/startup_2056.sh" \
+        -cpus 2 -memory-mb 1024 "$@" > "$run/probe.log" 2>&1 || rc=$?
+    echo "run: $run"
+    cat "$run/probe.log"
+    exit "$rc"
+fi
+
 (cd "$run" && exec ./openvmm --rpc "path=$run/vm.sock,transport=ttrpc" > openvmm.log 2>&1) &
 vmm=$!
 for _ in $(seq 50); do [[ -S $run/vm.sock ]] && break; sleep 0.1; done
 
-rc=0
 "$run/gcsprobe" -vmservice "$run/vm.sock" -vsock-path "$run/v" -timeout "${seconds}s" -entropy-port 1 \
     -log-port 2056 -log-port 2058 -log-port 109 -log-dir "$run" \
     -kernel "$kernel" -initrd "$run/initrd.img" -cmdline "panic=-1 rdinit=/startup_2056.sh" \

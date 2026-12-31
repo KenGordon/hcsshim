@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package service
 
 import "github.com/Microsoft/hcsshim/cmd/containerd-shim-runhcs-v1/stats"

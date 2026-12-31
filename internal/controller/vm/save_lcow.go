@@ -1,4 +1,4 @@
-//go:build (windows && lcow) || linux
+//go:build (windows && lcow) || linux || darwin
 
 package vm
 

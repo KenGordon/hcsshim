@@ -1,4 +1,4 @@
-//go:build (windows && lcow) || linux
+//go:build (windows && lcow) || linux || darwin
 
 // Package save defines the top-level sandbox-level wire format used to hand
 // off an LCOW sandbox between shims during live migration. The [Payload]

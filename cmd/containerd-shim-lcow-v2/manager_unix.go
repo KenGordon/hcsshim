@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package main
 
 import (
@@ -61,7 +63,8 @@ func prepareServe(ctx context.Context, _, id string) (address, socketArg string,
 }
 
 // terminateVM cleans up after the VM vmID. Its OpenVMM process is a child of
-// the serve process and dies with it, so only the state directory remains.
+// the serve process and dies with it (Pdeathsig on Linux, a lifeline pipe on
+// macOS; see internal/openvmm), so only the state directory remains.
 func terminateVM(_ context.Context, vmID string) error {
 	_ = os.RemoveAll(openvmm.StateDirFor(openvmm.DefaultStateRoot, vmID))
 	return nil

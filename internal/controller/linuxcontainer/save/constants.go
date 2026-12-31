@@ -1,4 +1,4 @@
-//go:build (windows && lcow) || linux
+//go:build (windows && lcow) || linux || darwin
 
 // Package save defines the wire format owned by the linuxcontainer
 // controller for live migration. The [Payload] envelope carries the

@@ -1,4 +1,4 @@
-//go:build (windows && lcow) || linux
+//go:build (windows && lcow) || linux || darwin
 
 // Package migration provides a controller for sequencing a single live-migration
 // session of an LCOW sandbox between two shims: a source that hands off a running

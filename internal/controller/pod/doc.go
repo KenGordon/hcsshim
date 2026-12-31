@@ -1,4 +1,4 @@
-//go:build (windows && (lcow || wcow)) || linux
+//go:build (windows && (lcow || wcow)) || linux || darwin
 
 // Package pod provides a controller for managing a single pod
 // running inside a Utility VM (UVM). It owns the network controller and

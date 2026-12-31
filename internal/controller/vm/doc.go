@@ -1,4 +1,4 @@
-//go:build (windows && (lcow || wcow)) || linux
+//go:build (windows && (lcow || wcow)) || linux || darwin
 
 // Package vm provides a controller for managing the lifecycle of a Utility VM (UVM).
 //

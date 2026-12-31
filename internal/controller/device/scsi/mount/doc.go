@@ -1,4 +1,4 @@
-//go:build (windows && (lcow || wcow)) || linux
+//go:build (windows && (lcow || wcow)) || linux || darwin
 
 // Package mount manages the lifecycle of a single partition mount inside a
 // Hyper-V guest VM, from the initial reservation through mounting and

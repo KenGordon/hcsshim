@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -32,9 +33,6 @@ type Options struct {
 	StateDir string
 }
 
-// DefaultStateRoot is where StateDirFor puts per-VM state directories.
-const DefaultStateRoot = "/run/hcsshim/vm"
-
 // StateDirFor returns a per-VM state directory under root that is short
 // enough for the VM's Unix socket paths, whatever the length of id.
 func StateDirFor(root, id string) string {
@@ -45,7 +43,9 @@ func StateDirFor(root, id string) string {
 // VM is a utility VM run by a dedicated OpenVMM process through its VM
 // service.
 type VM struct {
-	cmd      *exec.Cmd
+	cmd *exec.Cmd
+	// lifeline, if set, keeps OpenVMM alive while open (see setProcAttr).
+	lifeline io.Closer
 	conn     *ttrpc.Client
 	svc      vmservice.VMService
 	stateDir string
@@ -81,12 +81,19 @@ func Start(ctx context.Context, opts Options) (_ *VM, err error) {
 	cmd.Stderr = logFile
 	cmd.Dir = opts.StateDir
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + opts.StateDir}
-	setProcAttr(cmd)
+	lifeline, err := setProcAttr(cmd)
+	if err != nil {
+		return nil, err
+	}
 	if err := cmd.Start(); err != nil {
+		if lifeline != nil {
+			lifeline.Close()
+		}
 		return nil, fmt.Errorf("start %s: %w", opts.Binary, err)
 	}
 	vm := &VM{
 		cmd:      cmd,
+		lifeline: lifeline,
 		stateDir: opts.StateDir,
 		procDone: make(chan struct{}),
 		exited:   make(chan struct{}),
@@ -97,7 +104,7 @@ func Start(ctx context.Context, opts Options) (_ *VM, err error) {
 	}()
 	defer func() {
 		if err != nil {
-			_ = cmd.Process.Kill()
+			vm.kill()
 			<-vm.procDone
 		}
 	}()
@@ -115,6 +122,14 @@ func Start(ctx context.Context, opts Options) (_ *VM, err error) {
 			return nil, fmt.Errorf("OpenVMM exited during start: %v (see %s)", vm.procErr, logFile.Name())
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+}
+
+// kill kills OpenVMM.
+func (vm *VM) kill() {
+	_ = vm.cmd.Process.Kill()
+	if vm.lifeline != nil {
+		_ = vm.lifeline.Close()
 	}
 }
 
@@ -237,13 +252,16 @@ func (vm *VM) Terminate(ctx context.Context) error {
 func (vm *VM) Close(ctx context.Context) error {
 	// OpenVMM exits while handling Quit, so a closed connection is expected.
 	if _, err := vm.svc.Quit(ctx, &emptypb.Empty{}); err != nil && !errors.Is(err, ttrpc.ErrClosed) {
-		_ = vm.cmd.Process.Kill()
+		vm.kill()
 	}
 	select {
 	case <-vm.procDone:
 	case <-time.After(5 * time.Second):
-		_ = vm.cmd.Process.Kill()
+		vm.kill()
 		<-vm.procDone
+	}
+	if vm.lifeline != nil {
+		_ = vm.lifeline.Close()
 	}
 	vm.conn.Close()
 	// Keep openvmm.log for diagnosis; remove the sockets.

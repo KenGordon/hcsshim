@@ -252,7 +252,27 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
 
     Against it: OpenVMM's HVF backend is less mature than VZ (it logs unknown GIC system register accesses, and reset is unsupported). There is no Rosetta, no VZ NAT and no VZ virtio-fs. Networking and bind mounts would need OpenVMM's own devices (Consomme or a user-space network stack; OpenVMM virtio-fs or Plan9). Confidential computing is unavailable either way.
 
-Not yet done: the shim and snapshotter on darwin (MAC3–MAC5), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC3 (done): the shim's VM backend runs on macOS.**
+  - **Build tags (D-M4).** The Linux port's three shared patterns gained `|| darwin` (121 files). Host-side `_linux.go` files that are really OpenVMM-generic were renamed with `linux || darwin` tags:
+    - in the VM manager and builder: `uvm_openvmm.go`, `migration_openvmm.go`, `grant_openvmm.go`, `osbuild_openvmm.go`, `controller/vm/host_openvmm.go`, `controller/migration/socket_openvmm.go`;
+    - Unix generics: `processorinfo_unix.go`, `vmutils/platform_unix.go`, `process/terminal_unix.go`, `linuxcontainer/host_unix.go`, `shim/shim_unix.go` and `util_unix.go`, the shim service's `crimounts`, `network` and `stats`, and `plugin_unix.go`, `manager_unix.go`;
+    - small shared splits: `securitypolicy_lcow.go` (the CRI mount lists and `osType`; the guest-only helpers stay Linux-only) and `plan9server/share.go`.
+
+    `cmd/containerd-shim-lcow-v2` builds for darwin, and the Linux and Windows (lcow, wcow) builds are unchanged.
+  - **Darwin-specific code:**
+    - `openvmm/proc_darwin.go`: macOS has no `Pdeathsig`, so OpenVMM runs under a small `/bin/sh` wrapper holding a lifeline pipe from its parent. When the parent dies, by any means, the watcher kills OpenVMM. OpenVMM's `--rpc` mode does not exit on stdin EOF by itself (tested).
+    - State and socket roots: `openvmm.DefaultStateRoot` and `shim.DefaultSocketRoot` are per-OS. On macOS they are `/tmp/hcsshim-<uid>/{vm,s}`: no `/run`, the user runs containerd, and `sun_path` is 104 bytes.
+    - `shim_darwin.go`: no subreaper; ttrpc's same-user check uses `LOCAL_PEERCRED` (ttrpc's own needs Linux `SO_PEERCRED`).
+    - `host_darwin.go`: the shim checks `kern.hv_support` instead of `/dev/mshv`.
+    - `network_darwin.go`: darwin CRI gives no netns, so pods get no NICs yet (MAC6). The shared parts (DNS, `GuestNamespaceID`, migration stubs) moved to `network_openvmm.go`.
+    - `plan9server/server_darwin.go`: shares return "not implemented" until MAC7 (the Linux server confines shares with mount namespaces and `chroot`).
+    - `amdsevsnp/report_other.go`: a stub.
+  - **Exit met.** `hvf-probe.sh -vmmanager -container-test` boots through `vmmanager.Create` (which starts OpenVMM itself) and `guestmanager`. GCS is connected 0.87 s after Create, and the busybox container prints `hello from lcow` 196 ms after start. Then terminate and close. `killtest.sh` SIGKILLs gcsprobe with the guest up: OpenVMM is gone 2 s later.
+
+    After a forced kill only the state directory is left. As on Linux, the shim's `delete` (`terminateVM`) removes it (MAC4).
+  - **Tests.** The touched packages pass on macOS (`go test`) and on Linux, as root in a Linux `container`. The exception is `TestTapForInterface`, which needs the tc ingress qdisc that Apple's stock `container` kernel lacks; it fails the same way before this change.
+
+Not yet done: the shim under containerd and the snapshotter on darwin (MAC4–MAC5), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 
@@ -341,7 +361,7 @@ The VZ path stays an option, and its guest work is shared with a future Cloud Hy
 | D-M1 | How the shim drives VZ | **Decided: a separate helper process, `vzvmm`, written in Swift**, mirroring OpenVMM on Linux. The shim stays cgo-free and unsigned; only the helper carries the virtualization entitlement; VMM failures are isolated in their own process. Seeded from uvmtester's `macos-vz`. Rejected: VZ in the shim through `Code-Hex/vz/v4` (needs cgo and a signed shim), and a Go helper on vz v4 (still cgo). | Decided |
 | D-M2 | Getting layers and scratch into a running UVM without block hot-plug | **Decided: files on virtio-fs as virtual SCSI disks** ([disk scheme](#disk-scheme-virtio-fs-files-as-virtual-scsi-disks)). Hot-add and remove are hard links in read-only and read-write shares, addressed by (controller, LUN), and the guest attaches loop devices. The host SCSI controller, the messages and the guest verity and policy path are unchanged; only device lookup and unplug differ in the macOS GCS build. Rejected: a virtio-blk pool on NBD, USB mass-storage hot-plug, erofs over virtio-fs. | Decided |
 | D-M3 | Pod networking without netns/CNI on darwin | (a) **Proposed first:** the shim attaches and configures the UVM NIC itself. Darwin CRI already treats every pod as host-network (fact 4), so this works with unmodified containerd, but CRI reports no pod IP. (b) An upstream containerd change for darwin so the sandbox (shim) owns networking and reports the pod IP. | MAC6 / MAC9 |
-| D-M4 | Shim identity and build tags | **Proposed:** the same binary, with shared files tagged `… \|\| darwin`, extending D5. | MAC5 |
+| D-M4 | Shim identity and build tags | **Decided (MAC3):** the same binary, with shared files tagged `… \|\| darwin`, extending D5, and OpenVMM-generic host files renamed `*_openvmm.go`/`*_unix.go` with `linux \|\| darwin`. | Decided |
 | D-M5 | Layer format | **Decided:** the ext4 `layer.vhd` format (D6), for alignment with Windows and Linux; it is what the disk scheme loop-mounts. | Decided |
 | D-M6 | amd64 images | **Proposed: arm64 only at first.** Rosetta for Linux (`VZLinuxRosettaDirectoryShare`) could later run amd64 images in the arm64 UVM. | After MAC9 |
 | D-M7 | Where guest artefacts are built | **Decided: locally on the Mac.** Go cross-compiles natively. C, the kernel and the rootfs build in a disposable Apple `container` (Azure Linux 3.0 arm64 builder image). Fallback: a local VZ build VM. | Decided |

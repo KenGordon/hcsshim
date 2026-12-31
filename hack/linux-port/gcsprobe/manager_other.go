@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package main
 
@@ -8,5 +8,5 @@ import (
 )
 
 func managerMain(vmOptions, string, string, []uint32, uint32, string, time.Duration, time.Duration) error {
-	return errors.New("-vmmanager needs a Linux host")
+	return errors.New("-vmmanager needs a Linux or macOS host")
 }

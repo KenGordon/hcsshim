@@ -1,4 +1,4 @@
-//go:build (windows && (lcow || wcow)) || linux
+//go:build (windows && (lcow || wcow)) || linux || darwin
 
 // Package save defines the wire format owned by the process controller for
 // live migration. The [Payload] message is self-contained and carries the

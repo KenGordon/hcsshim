@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package vmmanager
 
@@ -209,15 +209,9 @@ func notImplemented(what string) error {
 }
 
 // AddNIC is for HNS endpoints; Linux hosts add tap-backed NICs with
-// AddTapNIC.
+// AddTapNIC (uvm_openvmm_linux.go).
 func (uvm *UtilityVM) AddNIC(context.Context, string, *hcsschema.NetworkAdapter) error {
 	return notImplemented("HNS network adapters")
-}
-
-// AddTapNIC hot-adds a VMBus NIC with instance ID nicID and MAC address mac
-// ("12-34-56-78-9A-BC"), backed by the tap device open on tap.
-func (uvm *UtilityVM) AddTapNIC(ctx context.Context, nicID, mac string, tap *os.File) error {
-	return uvm.vm.AddTapNIC(ctx, nicID, mac, tap)
 }
 
 // RemoveNIC: OpenVMM cannot hot-remove a tap-backed VMBus NIC; it goes away

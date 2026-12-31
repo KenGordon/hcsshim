@@ -1,4 +1,4 @@
-//go:build (windows && lcow) || linux
+//go:build (windows && lcow) || linux || darwin
 
 // Package mount manages the lifecycle of a single Plan9 guest-side mount
 // inside a Hyper-V guest VM, from the initial reservation through mounting

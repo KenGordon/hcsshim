@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package hcsv2
 
 // MigrationConfig holds parameters for starting a compute system as a live migration

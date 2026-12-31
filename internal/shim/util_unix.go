@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 /*
    Copyright The containerd Authors.
 
@@ -32,13 +34,7 @@ import (
 	"github.com/containerd/containerd/v2/pkg/namespaces"
 )
 
-const (
-	shimBinaryFormat = "containerd-shim-%s-%s"
-	socketPathLimit  = 106
-
-	// DefaultSocketRoot is where containerd's own shims place their sockets.
-	DefaultSocketRoot = "/run/containerd/s"
-)
+const shimBinaryFormat = "containerd-shim-%s-%s"
 
 func getSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{

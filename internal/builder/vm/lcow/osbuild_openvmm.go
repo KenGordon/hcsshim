@@ -1,9 +1,11 @@
+//go:build linux || darwin
+
 package lcow
 
 import "math"
 
 // hostOSBuild stands in for the Windows build number that gates HCS
-// features. A Linux host has none, so those gates pass; whether OpenVMM
+// features. An OpenVMM host (Linux or macOS) has none, so those gates pass; whether OpenVMM
 // supports a setting is decided when the document is translated
 // (internal/openvmm.ConfigFromHCS).
 func hostOSBuild() uint16 { return math.MaxUint16 }

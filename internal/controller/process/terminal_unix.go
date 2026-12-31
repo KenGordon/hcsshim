@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package process
 
 // ignoreTerminalStderr: containerd on Unix hosts passes a stderr FIFO even
