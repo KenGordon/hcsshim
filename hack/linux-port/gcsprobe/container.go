@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -97,7 +98,7 @@ type ociManifest struct {
 
 // imageLayers extracts an OCI image archive (as written by ctr images export)
 // into dir and returns the paths of its layer blobs, base layer first. Only
-// the linux/amd64 image is used.
+// the linux image for the host architecture (the guest's) is used.
 func imageLayers(archive, dir string) ([]string, error) {
 	if out, err := exec.Command("tar", "-xf", archive, "-C", dir).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("extract %s: %w: %s", archive, err, out)
@@ -116,13 +117,13 @@ func imageLayers(archive, dir string) ([]string, error) {
 	if err := readJSON(filepath.Join(dir, "index.json"), &idx); err != nil {
 		return nil, err
 	}
-	// Descend through image indexes (manifest lists) to a linux/amd64
+	// Descend through image indexes (manifest lists) to a linux/<GOARCH>
 	// manifest whose blob is present; an export for one platform keeps the
 	// full list but only that platform's blobs.
 	var find func(ds []ociDescriptor, depth int) (string, error)
 	find = func(ds []ociDescriptor, depth int) (string, error) {
 		for _, d := range ds {
-			if d.Platform != nil && (d.Platform.OS != "linux" || d.Platform.Architecture != "amd64") {
+			if d.Platform != nil && (d.Platform.OS != "linux" || d.Platform.Architecture != runtime.GOARCH) {
 				continue
 			}
 			if _, err := os.Stat(blob(d.Digest)); err != nil {
@@ -143,7 +144,7 @@ func imageLayers(archive, dir string) ([]string, error) {
 			}
 			return blob(d.Digest), nil
 		}
-		return "", errors.New("no linux/amd64 image manifest in the archive")
+		return "", fmt.Errorf("no linux/%s image manifest in the archive", runtime.GOARCH)
 	}
 	m, err := find(idx.Manifests, 0)
 	if err != nil {

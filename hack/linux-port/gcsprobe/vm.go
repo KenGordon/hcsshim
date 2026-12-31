@@ -202,7 +202,7 @@ func makeRawExt4(path, marker string) error {
 		return err
 	}
 	_ = os.Remove(path)
-	out, err := exec.Command("/usr/sbin/mkfs.ext4", "-q", "-F", "-d", src, path, "64M").CombinedOutput()
+	out, err := exec.Command("mkfs.ext4", "-q", "-F", "-d", src, path, "64M").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("mkfs.ext4: %w: %s", err, out)
 	}

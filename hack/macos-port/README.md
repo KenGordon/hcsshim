@@ -11,6 +11,7 @@ Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`b
 | `build-vzvmm.sh`, `vzvmm/` | Builds `vzvmm`, the Swift Virtualization.framework helper, and ad-hoc signs it with the virtualization entitlement (`~/hcsshim-macos-port/bin/vzvmm`). |
 | `boot-vz.sh` | Boots the newest guest and kernel with `vzvmm` and connects `gcsprobe` over hybrid vsock (stages, logs, entropy and the GCS bridge). Extra arguments go to `gcsprobe`. |
 | `containerd.sh` | Builds containerd v2.4.4 for darwin from a pinned commit, fetches crictl/critest, and runs a private containerd as the user (`fetch`, `start`, `stop`, `status`, `pull`, `ctr`, `crictl`, `critest`). |
+| `hvf-probe.sh`, `kernel-hv.config` | D-M10: runs the standard (Hyper-V device model) guest on OpenVMM's Hypervisor.framework backend, driven by gcsprobe through the VM service (`-scsi-test`, `-container-test`). |
 | `stub-shim.sh`, `cri/` | MAC0 stub runtime handler and pod configs. |
 | `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |
 
