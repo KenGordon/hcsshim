@@ -10,14 +10,16 @@ Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`b
 | `build-kernel.sh`, `kernel-vz.config` | Builds the arm64 guest kernel `Image` (Azure Linux 6.6 source with the `kernel-vz.config` fragment: VZ device model built in, no Hyper-V) in an Azure Linux `container`. |
 | `build-vzvmm.sh`, `vzvmm/` | Builds `vzvmm`, the Swift Virtualization.framework helper, and ad-hoc signs it with the virtualization entitlement (`~/hcsshim-macos-port/bin/vzvmm`). |
 | `boot-vz.sh` | Boots the newest guest and kernel with `vzvmm` and connects `gcsprobe` over hybrid vsock (stages, logs, entropy and the GCS bridge). Extra arguments go to `gcsprobe`. |
-| `containerd.sh` | Builds containerd v2.4.4 for darwin from a pinned commit, fetches crictl/critest, and runs a private containerd as the user (`fetch`, `start`, `stop`, `status`, `pull`, `ctr`, `crictl`, `critest`). |
+| `containerd.sh`, `containerd-patches/` | Builds containerd v2.4.4 for darwin from a pinned commit plus `containerd-patches/` (CRI fixes for VM runtimes on darwin, proposed upstream; see PLAN MAC8), fetches crictl/critest, and runs a private containerd as the user (`fetch`, `start`, `stop`, `status`, `pull`, `ctr`, `crictl`, `critest`). |
 | `hvf-probe.sh`, `kernel-hv.config` | D-M10/MAC3: runs the standard (Hyper-V device model) guest on OpenVMM's Hypervisor.framework backend, driven by gcsprobe through the VM service (`-scsi-test`, `-container-test`), or with `-vmmanager` through the shim's `vmmanager`/`guestmanager`. |
 | `killtest.sh` | MAC3: SIGKILLs `gcsprobe -vmmanager` with the guest up and checks that OpenVMM goes too (the darwin lifeline). |
 | `build-openvmm.sh`, `openvmm-patches/` | Builds OpenVMM for macOS from the pinned commit plus the Linux port's patches and the macOS ones (`$MP_STATE/openvmm-src`). |
 | `deploy-snapshotter.sh` | MAC4: builds and runs the lcow snapshotter as the user and registers it (and its differ) with the private containerd. |
 | `deploy-shim.sh` | MAC4: builds the shim, places a signed `openvmm` and the standard guest's boot files beside it, and writes the `lcow` runtime handler. Restart containerd after the first run. |
 | `cri-smoke.sh [n]` | MAC4/MAC6: runs a pod with a busybox container through CRI `n` times, checks its log, exec and network (DNS, ping), and checks that teardown leaves nothing behind. |
+| `demo-ubuntu.sh` | MAC8: walks through an Ubuntu pod through CRI (pull, pod, container, network, Plan9 bind mounts, stats, teardown) and saves the transcript under `out/macos-port/demo/`. |
 | `stub-shim.sh`, `cri/` | MAC0 stub runtime handler; pod and container configs. |
+| `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |
 
 ## Running a pod
 
@@ -27,12 +29,12 @@ hack/macos-port/build-openvmm.sh
 hack/macos-port/deploy-snapshotter.sh
 hack/macos-port/deploy-shim.sh
 hack/macos-port/containerd.sh stop; hack/macos-port/containerd.sh start   # picks up the lcow handler
-hack/macos-port/containerd.sh pull docker.io/library/busybox:1.37 lcow
 hack/macos-port/cri-smoke.sh
+hack/macos-port/demo-ubuntu.sh
+hack/macos-port/containerd.sh critest --runtime-handler=lcow   # about 20 minutes
 ```
 
-`containerd.sh crictl …` drives the same pod by hand (`runp -r lcow cri/pod.json`, `create <pod> cri/ctr-busybox.json cri/pod.json`, `start`, `logs`, `exec`, `stopp`, `rmp`); `cri/ctr-ubuntu.json` runs `ubuntu:resolute` (MAC5). `cri/ctr-hostbind.json` (MAC7) bind-mounts `/tmp/lcow-share` read-only, `/tmp/lcow-share/file.txt` and `/tmp/lcow-rw` writable; create them first (`mkdir -p /tmp/lcow-share /tmp/lcow-rw; echo hi > /tmp/lcow-share/file.txt`). CRI pulls use the darwin platform, so pull Linux images with `containerd.sh pull <ref> lcow` first.
-| `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |
+`containerd.sh crictl …` drives the same pod by hand (`runp -r lcow cri/pod.json`, `create <pod> cri/ctr-busybox.json cri/pod.json`, `start`, `logs`, `exec`, `stopp`, `rmp`); `cri/ctr-ubuntu.json` runs `ubuntu:resolute` (MAC5). `cri/ctr-hostbind.json` (MAC7) bind-mounts `/tmp/lcow-share` read-only, `/tmp/lcow-share/file.txt` and `/tmp/lcow-rw` writable; create them first (`mkdir -p /tmp/lcow-share /tmp/lcow-rw; echo hi > /tmp/lcow-share/file.txt`). `lcow` is the default runtime and its `runtime_platforms` entry is `linux/arm64`, so `crictl pull` fetches Linux images into the lcow snapshotter (containerd-patches/0001).
 
 ## Disk scheme end to end
 

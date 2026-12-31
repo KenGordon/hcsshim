@@ -52,8 +52,8 @@ func New(opts *Options, vmNetManager vmNetworkManager, guestNetwork guestNetwork
 }
 
 // Setup adds the VM's Consomme NIC to the guest network namespace for the
-// pod. The pod's DNS search domains come from [WithDNS]; its name server is
-// Consomme's.
+// pod. The pod's DNS name servers and search domains come from [WithDNS];
+// without name servers the pod uses Consomme's, on the gateway.
 func (c *Controller) Setup(ctx context.Context) (err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -86,13 +86,17 @@ func (c *Controller) Setup(ctx context.Context) (err error) {
 
 // consommeAdapter describes nic to GCS for the guest network namespace ns.
 func consommeAdapter(nic *openvmm.ConsommeNIC, ns string, dns DNS) *guestresource.LCOWNetworkAdapter {
+	dnsServers := nic.GatewayIP
+	if len(dns.Servers) > 0 {
+		dnsServers = strings.Join(dns.Servers, ",")
+	}
 	return &guestresource.LCOWNetworkAdapter{
 		NamespaceID:   ns,
 		ID:            nic.ID,
 		MacAddress:    nic.MAC,
 		IPConfigs:     []guestresource.LCOWIPConfig{{IPAddress: nic.ClientIP, PrefixLength: nic.PrefixLength}},
 		Routes:        []guestresource.LCOWRoute{{DestinationPrefix: "0.0.0.0/0", NextHop: nic.GatewayIP}},
-		DNSServerList: nic.GatewayIP,
+		DNSServerList: dnsServers,
 		DNSSuffix:     strings.Join(dns.Searches, ","),
 	}
 }

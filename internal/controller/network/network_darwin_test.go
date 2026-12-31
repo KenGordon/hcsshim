@@ -61,6 +61,19 @@ func TestConsommeNICInGuest(t *testing.T) {
 	if err := c.Teardown(ctx); err != nil {
 		t.Fatal(err)
 	}
+
+	// The pod's own name servers replace Consomme's.
+	withServers := &fakeGuestNetwork{}
+	c = New(&Options{NetworkNamespace: "pod-abc"}, vm, withServers, nil)
+	if err := c.Setup(WithDNS(ctx, DNS{Servers: []string{"10.10.10.10", "10.10.10.11"}})); err != nil {
+		t.Fatal(err)
+	}
+	if got := withServers.added[0].DNSServerList; got != "10.10.10.10,10.10.10.11" {
+		t.Fatalf("DNSServerList %q", got)
+	}
+	if err := c.Teardown(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if len(g.removed) != 1 || g.removed[0].ID != nic.ID || g.removed[0].NamespaceID != want.NamespaceID {
 		t.Fatalf("removed %+v", g.removed)
 	}

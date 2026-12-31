@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/opencontainers/runtime-spec/specs-go"
@@ -100,6 +101,12 @@ func TestCompleteSandboxSpec(t *testing.T) {
 	}
 	if cgroupMounts != 1 {
 		t.Errorf("%d mounts at /sys/fs/cgroup, want 1", cgroupMounts)
+	}
+
+	long := &specs.Spec{Annotations: map[string]string{criSandboxName: strings.Repeat("a", 62) + "-b"}}
+	completeSandboxSpec(context.Background(), long)
+	if long.Hostname != strings.Repeat("a", 62) {
+		t.Errorf("hostname %q, want the pod name truncated to a valid hostname", long.Hostname)
 	}
 
 	// A spec with a Linux section, as from CRI on Linux, is left alone.

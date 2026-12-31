@@ -20,7 +20,9 @@
 # and ctrd/conf.d/lcow.toml with the "lcow" handler: the podsandbox
 # sandboxer (CRI runs a pause container, whose task brings up the UVM), the
 # lcow snapshotter (deploy-snapshotter.sh), and io.microsoft.* annotations
-# passed to the shim. Restart containerd to pick up a changed handler; a new
+# passed to the shim. lcow is also the default runtime (runc cannot run on
+# darwin), and its runtime_platforms entry makes CRI pull linux/arm64 images
+# into the lcow snapshotter (containerd-patches/0001). Restart containerd to pick up a changed handler; a new
 # shim binary takes effect for the next sandbox.
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -55,6 +57,11 @@ install -m 0644 "$guest/initrd.img" "$d/LinuxBootFiles/initrd.img"
     python3 -c 'import json,sys; s=json.load(sys.stdin); s["windows"]={}; json.dump(s,sys.stdout,indent=1)' > "$d/base-spec.json"
 
 cat > "$base/conf.d/lcow.toml" <<EOF
+[plugins."io.containerd.cri.v1.runtime".containerd]
+  default_runtime_name = "lcow"
+[plugins."io.containerd.cri.v1.images".runtime_platforms.lcow]
+  platform = "linux/arm64"
+  snapshotter = "lcow"
 [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.lcow]
   runtime_type = "io.containerd.runhcs.v1"
   runtime_path = "$d/containerd-shim-lcow-v2"

@@ -88,9 +88,9 @@ var pauseCommand = []string{"/pause"}
 // completeSandboxSpec gives a sandbox (pause) container spec without a Linux
 // section the Linux defaults that CRI uses on a Linux host. containerd's CRI
 // on macOS builds the sandbox spec for darwin whatever the runtime handler:
-// no Linux section, no process arguments (it does not read the pause image's
-// entrypoint), the handler's base_runtime_spec is not applied to it, and the
-// pod's annotations are not passed through.
+// no Linux section, and the handler's base_runtime_spec is not applied to it.
+// Unpatched, it also has no process arguments, hostname or pod annotations
+// (hack/macos-port/containerd-patches/0004 adds them).
 // Ordinary containers get the base spec, which deploy-shim.sh makes a Linux
 // one, so only the sandbox needs this.
 func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
@@ -132,9 +132,13 @@ func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
 		spec.Root = &specs.Root{Path: "rootfs"}
 	}
 	// The pod's hostname is not passed either; Kubernetes' default is the pod
-	// name.
+	// name, truncated as kubelet does to the 63 characters a hostname allows.
 	if spec.Hostname == "" {
-		spec.Hostname = spec.Annotations[criSandboxName]
+		h := spec.Annotations[criSandboxName]
+		if len(h) > 63 {
+			h = strings.TrimRight(h[:63], "-.")
+		}
+		spec.Hostname = h
 	}
 	if len(spec.Mounts) == 0 {
 		// The policy defaults list /sys/fs/cgroup as both cgroup and cgroup2,
@@ -149,9 +153,10 @@ func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
 }
 
 // completeBindMounts adds "rbind", and "rprivate" as CRI does on Linux, to
-// bind mounts without a bind option. containerd's CRI on macOS marks a bind
-// mount by its type alone, with only "ro" or "rw", which runc would take for
-// a mount of a "bind" file system.
+// bind mounts without a bind option. Unpatched containerd CRI on macOS builds
+// container specs for darwin, which mark a bind mount by its type alone, with
+// only "ro" or "rw", which runc would take for a mount of a "bind" file
+// system (hack/macos-port/containerd-patches/0002 builds Linux specs).
 func completeBindMounts(spec *specs.Spec) {
 	for i, m := range spec.Mounts {
 		if m.Type != "bind" || slices.Contains(m.Options, "bind") || slices.Contains(m.Options, "rbind") {
@@ -163,8 +168,9 @@ func completeBindMounts(spec *specs.Spec) {
 
 // joinSandboxNamespaces puts a workload container in its pod's network, IPC
 // and UTS namespaces in the guest, those of the sandbox (pause) container's
-// init process, sandboxPid, as CRI does on a Linux host. containerd's CRI on
-// macOS builds container specs for darwin, which name no namespace paths.
+// init process, sandboxPid, as CRI does on a Linux host. Unpatched containerd
+// CRI on macOS builds container specs for darwin, which name no namespace
+// paths (hack/macos-port/containerd-patches/0002 builds Linux specs).
 // Namespaces that already have a path are left alone.
 func joinSandboxNamespaces(ctx context.Context, spec *specs.Spec, sandboxPid int) {
 	if spec.Linux == nil || sandboxPid <= 0 {

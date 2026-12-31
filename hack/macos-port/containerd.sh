@@ -3,8 +3,8 @@
 #
 # Usage: containerd.sh fetch|start|stop|status|pull|ctr|crictl|critest [args...]
 #   fetch    build containerd and ctr for darwin/arm64 from the pinned commit
-#            (MP_CONTAINERD_COMMIT) and download crictl/critest (sha256
-#            verified) into $MP_STATE/ctrd
+#            (MP_CONTAINERD_COMMIT) plus containerd-patches/, and download
+#            crictl/critest (sha256 verified) into $MP_STATE/ctrd
 #   start    write a private config and start containerd in the background;
 #            idempotent
 #   stop     stop it and remove its sockets (data under root/ is kept)
@@ -41,6 +41,11 @@ fetch)
         [[ "$(git -C "$src" rev-parse HEAD)" == "$MP_CONTAINERD_COMMIT" ]] ||
             { echo "error: v$MP_CONTAINERD_VERSION is not $MP_CONTAINERD_COMMIT" >&2; exit 1; }
     fi
+    # The pinned release plus containerd-patches/ (proposed upstream).
+    git -C "$src" checkout -q -- .
+    for p in "$MP_DIR"/containerd-patches/*.patch; do
+        git -C "$src" apply "$p"
+    done
     ldflags="-s -w -X github.com/containerd/containerd/v2/version.Version=v$MP_CONTAINERD_VERSION -X github.com/containerd/containerd/v2/version.Revision=$MP_CONTAINERD_COMMIT"
     (cd "$src" && CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$bin/containerd" ./cmd/containerd &&
         CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$bin/ctr" ./cmd/ctr)

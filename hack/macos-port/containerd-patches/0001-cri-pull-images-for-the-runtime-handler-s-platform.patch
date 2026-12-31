@@ -1,0 +1,315 @@
+cri: pull images for the runtime handler's platform
+
+CRI pulled every image for the host's platform, so a VM-based runtime on
+a darwin host (Linux guests, runtime_platforms platform linux/arm64)
+could not get its images through CRI: they were pulled and unpacked for
+darwin. PullImage now pulls and unpacks for the runtime handler's
+runtime_platforms platform when one is set, and honours the runtime
+handler for the snapshotter also when no sandbox config is passed (as
+crictl pull does). A pull that names no runtime handler at all (critest
+1.38 passes neither the handler nor the annotation) is for the default
+runtime, the one a sandbox without a handler runs with, so it uses that
+runtime's snapshotter and platform rather than the image service's
+default snapshotter and the host platform.
+
+diff --git a/internal/cri/server/container_status_test.go b/internal/cri/server/container_status_test.go
+index 18e7d0c..beee902 100644
+--- a/internal/cri/server/container_status_test.go
++++ b/internal/cri/server/container_status_test.go
+@@ -398,6 +398,8 @@ func (s *fakeImageService) PullImage(context.Context, string, func(string) (stri
+ func (s *fakeImageService) UpdateRuntimeSnapshotter(runtimeName string, imagePlatform images.ImagePlatform) {
+ }
+ 
++func (s *fakeImageService) SetDefaultRuntime(runtimeName string) {}
++
+ func patchExceptedWithState(expected *runtime.ContainerStatus, state runtime.ContainerState) {
+ 	expected.State = state
+ 	switch state {
+diff --git a/internal/cri/server/images/image_pull.go b/internal/cri/server/images/image_pull.go
+index 56eaf3a..954ccb8 100644
+--- a/internal/cri/server/images/image_pull.go
++++ b/internal/cri/server/images/image_pull.go
+@@ -166,6 +166,7 @@ func (c *CRIImageService) PullImage(ctx context.Context, name string, credential
+ 		return "", fmt.Errorf("failed to parse image_pull_progress_timeout %q: %w", c.config.ImagePullProgressTimeout, err)
+ 	}
+ 
++	runtimeHandler = c.runtimeHandlerForPull(ctx, sandboxConfig, runtimeHandler)
+ 	snapshotter, err := c.snapshotterFromPodSandboxConfig(ctx, ref, sandboxConfig, runtimeHandler)
+ 	if err != nil {
+ 		return "", err
+@@ -185,10 +186,11 @@ func (c *CRIImageService) PullImage(ctx context.Context, name string, credential
+ 		image       containerd.Image
+ 		bytesPulled uint64
+ 	)
++	platform := c.platformForRuntimeHandler(runtimeHandler)
+ 	if c.config.UseLocalImagePull {
+-		image, bytesPulled, err = c.pullImageWithLocalPull(ctx, ref, credentials, snapshotter, labels, imagePullProgressTimeout)
++		image, bytesPulled, err = c.pullImageWithLocalPull(ctx, ref, credentials, snapshotter, platform, labels, imagePullProgressTimeout)
+ 	} else {
+-		image, bytesPulled, err = c.pullImageWithTransferService(ctx, ref, credentials, snapshotter, labels, imagePullProgressTimeout)
++		image, bytesPulled, err = c.pullImageWithTransferService(ctx, ref, credentials, snapshotter, platform, labels, imagePullProgressTimeout)
+ 	}
+ 
+ 	if err != nil {
+@@ -249,6 +251,7 @@ func (c *CRIImageService) pullImageWithLocalPull(
+ 	ref string,
+ 	credentials func(string) (string, string, error),
+ 	snapshotter string,
++	platform imagespec.Platform,
+ 	labels map[string]string,
+ 	imagePullProgressTimeout time.Duration,
+ ) (containerd.Image, uint64, error) {
+@@ -269,6 +272,7 @@ func (c *CRIImageService) pullImageWithLocalPull(
+ 	pullOpts := []containerd.RemoteOpt{
+ 		containerd.WithResolver(resolver),
+ 		containerd.WithPullSnapshotter(snapshotter),
++		containerd.WithPlatformMatcher(platforms.Only(platform)),
+ 		containerd.WithPullUnpack,
+ 		containerd.WithPullLabels(labels),
+ 		containerd.WithDownloadLimiter(c.downloadLimiter),
+@@ -312,6 +316,7 @@ func (c *CRIImageService) pullImageWithTransferService(
+ 	ref string,
+ 	credentials func(string) (string, string, error),
+ 	snapshotter string,
++	platform imagespec.Platform,
+ 	labels map[string]string,
+ 	imagePullProgressTimeout time.Duration,
+ ) (containerd.Image, uint64, error) {
+@@ -322,8 +327,8 @@ func (c *CRIImageService) pullImageWithTransferService(
+ 
+ 	// Set image store opts
+ 	sopts := []transferimage.StoreOpt{
+-		transferimage.WithPlatforms(platforms.DefaultSpec()),
+-		transferimage.WithUnpack(platforms.DefaultSpec(), snapshotter),
++		transferimage.WithPlatforms(platform),
++		transferimage.WithUnpack(platform, snapshotter),
+ 		transferimage.WithImageLabels(labels),
+ 	}
+ 
+@@ -931,25 +936,7 @@ func (rt *pullRequestReporterRoundTripper) Unwrap() http.RoundTripper {
+ func (c *CRIImageService) snapshotterFromPodSandboxConfig(ctx context.Context, imageRef string,
+ 	s *runtime.PodSandboxConfig, runtimeHandler string) (string, error) {
+ 	snapshotter := c.config.Snapshotter
+-	if s == nil {
+-		return snapshotter, nil
+-	}
+-
+-	// If runtimeHandler parameter is empty, fall back to annotation for backward compatibility
+-	if runtimeHandler == "" {
+-		if s.Annotations == nil {
+-			return snapshotter, nil
+-		}
+-		var ok bool
+-		runtimeHandler, ok = s.Annotations[annotations.RuntimeHandler]
+-		if !ok {
+-			return snapshotter, nil
+-		}
+-		log.G(ctx).Warnf("Using deprecated annotation %q for runtime handler. "+
+-			"This will be removed in a future release (2.5). "+
+-			"Please update your CRI client to pass runtime handler in PullImageRequest.",
+-			annotations.RuntimeHandler)
+-	}
++	runtimeHandler = c.runtimeHandlerForPull(ctx, s, runtimeHandler)
+ 
+ 	if c.runtimePlatforms != nil {
+ 		if p, ok := c.runtimePlatforms[runtimeHandler]; ok && p.Snapshotter != snapshotter {
+@@ -961,6 +948,41 @@ func (c *CRIImageService) snapshotterFromPodSandboxConfig(ctx context.Context, i
+ 	return snapshotter, nil
+ }
+ 
++// runtimeHandlerForPull returns the runtime handler an image is pulled for:
++// the handler in the request, else the deprecated annotation, else the
++// default runtime, which is the one a sandbox without a handler runs with.
++func (c *CRIImageService) runtimeHandlerForPull(ctx context.Context, s *runtime.PodSandboxConfig, runtimeHandler string) string {
++	if runtimeHandler != "" {
++		return runtimeHandler
++	}
++	if s != nil {
++		if h, ok := s.Annotations[annotations.RuntimeHandler]; ok {
++			log.G(ctx).Warnf("Using deprecated annotation %q for runtime handler. "+
++				"This will be removed in a future release (2.5). "+
++				"Please update your CRI client to pass runtime handler in PullImageRequest.",
++				annotations.RuntimeHandler)
++			return h
++		}
++	}
++	return c.defaultRuntimeName
++}
++
++// SetDefaultRuntime records the runtime used for pulls that name no runtime
++// handler.
++func (c *CRIImageService) SetDefaultRuntime(runtimeName string) {
++	c.defaultRuntimeName = runtimeName
++}
++
++// platformForRuntimeHandler returns the image platform configured for the
++// runtime handler in runtime_platforms, or the host's. A VM-based runtime
++// can run images of another OS (for example linux/arm64 on a darwin host).
++func (c *CRIImageService) platformForRuntimeHandler(runtimeHandler string) imagespec.Platform {
++	if p, ok := c.runtimePlatforms[runtimeHandler]; ok && p.Platform.OS != "" {
++		return p.Platform
++	}
++	return platforms.DefaultSpec()
++}
++
+ type criCredentials struct {
+ 	ref         string
+ 	credentials func(string) (string, string, error)
+diff --git a/internal/cri/server/images/image_pull_test.go b/internal/cri/server/images/image_pull_test.go
+index 1bc0b23..6c24c16 100644
+--- a/internal/cri/server/images/image_pull_test.go
++++ b/internal/cri/server/images/image_pull_test.go
+@@ -455,6 +455,7 @@ func TestSnapshotterFromPodSandboxConfig(t *testing.T) {
+ 		desc                string
+ 		podSandboxConfig    *runtime.PodSandboxConfig
+ 		runtimeHandler      string
++		defaultRuntime      string
+ 		expectedSnapshotter string
+ 		expectedErr         bool
+ 	}{
+@@ -463,6 +464,11 @@ func TestSnapshotterFromPodSandboxConfig(t *testing.T) {
+ 			runtimeHandler:      "",
+ 			expectedSnapshotter: defaultSnapshotter,
+ 		},
++		{
++			desc:                "should return snapshotter for existing runtime with nil podSandboxConfig",
++			runtimeHandler:      "existing-runtime",
++			expectedSnapshotter: runtimeSnapshotter,
++		},
+ 		{
+ 			desc:                "should return default snapshotter for empty runtimeHandler",
+ 			podSandboxConfig:    &runtime.PodSandboxConfig{},
+@@ -511,12 +517,19 @@ func TestSnapshotterFromPodSandboxConfig(t *testing.T) {
+ 			runtimeHandler:      "",
+ 			expectedSnapshotter: defaultSnapshotter,
+ 		},
++		{
++			desc:                "should use the default runtime's snapshotter when no runtime is named",
++			podSandboxConfig:    &runtime.PodSandboxConfig{},
++			defaultRuntime:      "existing-runtime",
++			expectedSnapshotter: runtimeSnapshotter,
++		},
+ 	}
+ 
+ 	for _, tt := range tests {
+ 		t.Run(tt.desc, func(t *testing.T) {
+ 			cri, _ := newTestCRIService()
+ 			cri.config.Snapshotter = defaultSnapshotter
++			cri.SetDefaultRuntime(tt.defaultRuntime)
+ 			cri.runtimePlatforms["existing-runtime"] = ImagePlatform{
+ 				Platform:    platforms.DefaultSpec(),
+ 				Snapshotter: runtimeSnapshotter,
+@@ -530,6 +543,21 @@ func TestSnapshotterFromPodSandboxConfig(t *testing.T) {
+ 	}
+ }
+ 
++func TestPlatformForRuntimeHandler(t *testing.T) {
++	cri, _ := newTestCRIService()
++	other := platforms.MustParse("linux/arm64")
++	if platforms.DefaultSpec().OS == "linux" {
++		other = platforms.MustParse("windows/amd64")
++	}
++	cri.runtimePlatforms["vm-runtime"] = ImagePlatform{Platform: other, Snapshotter: "vm"}
++	cri.runtimePlatforms["snapshotter-only"] = ImagePlatform{Snapshotter: "other"}
++
++	assert.Equal(t, other, cri.platformForRuntimeHandler("vm-runtime"))
++	assert.Equal(t, platforms.DefaultSpec(), cri.platformForRuntimeHandler("snapshotter-only"))
++	assert.Equal(t, platforms.DefaultSpec(), cri.platformForRuntimeHandler(""))
++	assert.Equal(t, platforms.DefaultSpec(), cri.platformForRuntimeHandler("runtime-not-exists"))
++}
++
+ func TestImageGetLabels(t *testing.T) {
+ 
+ 	criService, _ := newTestCRIService()
+@@ -1235,7 +1263,7 @@ func TestLegacyRegistryHostsDestinationPolicy(t *testing.T) {
+ 
+ 		ctx := namespaces.WithNamespace(t.Context(), "k8s.io")
+ 		ref := mirrorURL.Host + "/test/repo:latest"
+-		_, _, err = c.pullImageWithLocalPull(ctx, ref, nil, "test", nil, 0)
++		_, _, err = c.pullImageWithLocalPull(ctx, ref, nil, "test", platforms.DefaultSpec(), nil, 0)
+ 		require.Error(t, err)
+ 		assert.ErrorIs(t, err, callscreen.ErrDenied)
+ 		assert.ErrorIs(t, err, errdefs.ErrFailedPrecondition)
+@@ -1268,7 +1296,7 @@ func TestLegacyRegistryHostsDestinationPolicy(t *testing.T) {
+ 
+ 		ctx := namespaces.WithNamespace(t.Context(), "k8s.io")
+ 		ref := mirrorURL.Host + "/repo:latest"
+-		_, _, err = c.pullImageWithLocalPull(ctx, ref, nil, "test", nil, 0)
++		_, _, err = c.pullImageWithLocalPull(ctx, ref, nil, "test", platforms.DefaultSpec(), nil, 0)
+ 		require.Error(t, err)
+ 		assert.ErrorIs(t, err, callscreen.ErrDenied)
+ 		assert.ErrorIs(t, err, errdefs.ErrFailedPrecondition)
+@@ -1314,7 +1342,7 @@ func TestLegacyRegistryHostsDestinationPolicy(t *testing.T) {
+ 		}
+ 
+ 		reportCtx, hook := netpolicytest.WithCapturedLog(namespaces.WithNamespace(t.Context(), "k8s.io"))
+-		pulled, _, err := c.pullImageWithLocalPull(reportCtx, "registry.example.invalid/test/repo:latest", nil, "test", nil, 0)
++		pulled, _, err := c.pullImageWithLocalPull(reportCtx, "registry.example.invalid/test/repo:latest", nil, "test", platforms.DefaultSpec(), nil, 0)
+ 		require.NoError(t, err)
+ 		require.NotNil(t, pulled)
+ 		assert.Equal(t, img.manifestDesc.Digest, pulled.Target().Digest)
+@@ -1394,7 +1422,7 @@ func TestLocalPullConfigPathDestinationPolicy(t *testing.T) {
+ 			}
+ 
+ 			ctx, hook := netpolicytest.WithCapturedLog(namespaces.WithNamespace(t.Context(), "k8s.io"))
+-			pulled, _, err := c.pullImageWithLocalPull(ctx, ref, nil, "test", nil, 0)
++			pulled, _, err := c.pullImageWithLocalPull(ctx, ref, nil, "test", platforms.DefaultSpec(), nil, 0)
+ 			require.NoError(t, err)
+ 			require.NotNil(t, pulled)
+ 			assert.Equal(t, img.manifestDesc.Digest, pulled.Target().Digest)
+@@ -1433,7 +1461,7 @@ func TestLocalPullConfigPathDestinationPolicy(t *testing.T) {
+ 		}
+ 
+ 		ctx := namespaces.WithNamespace(t.Context(), "k8s.io")
+-		_, _, err = c.pullImageWithLocalPull(ctx, redirectURL.Host+"/test/repo:latest", nil, "test", nil, 0)
++		_, _, err = c.pullImageWithLocalPull(ctx, redirectURL.Host+"/test/repo:latest", nil, "test", platforms.DefaultSpec(), nil, 0)
+ 		assert.ErrorIs(t, err, callscreen.ErrDenied)
+ 		assert.Positive(t, registryHits.Load())
+ 		assert.Equal(t, int32(0), forbiddenHits.Load())
+@@ -1513,7 +1541,7 @@ func TestTransferPullDestinationPolicy(t *testing.T) {
+ 			}
+ 
+ 			ctx, hook := netpolicytest.WithCapturedLog(namespaces.WithNamespace(t.Context(), "k8s.io"))
+-			pulled, _, err := c.pullImageWithTransferService(ctx, ref, nil, "test", nil, time.Minute)
++			pulled, _, err := c.pullImageWithTransferService(ctx, ref, nil, "test", platforms.DefaultSpec(), nil, time.Minute)
+ 			if tc.expectDenied {
+ 				require.Error(t, err)
+ 				assert.ErrorIs(t, err, callscreen.ErrDenied)
+diff --git a/internal/cri/server/images/service.go b/internal/cri/server/images/service.go
+index 3c336ee..c07d88d 100644
+--- a/internal/cri/server/images/service.go
++++ b/internal/cri/server/images/service.go
+@@ -66,6 +66,8 @@ type CRIImageService struct {
+ 	imageFSPaths map[string]string
+ 	// runtimePlatforms are the platforms configured for a runtime.
+ 	runtimePlatforms map[string]ImagePlatform
++	// defaultRuntimeName is the runtime used for pulls without a handler.
++	defaultRuntimeName string
+ 	// imageStore stores all resources associated with images.
+ 	imageStore *imagestore.Store
+ 	// snapshotStore stores information of all snapshots.
+diff --git a/internal/cri/server/service.go b/internal/cri/server/service.go
+index 9ec2712..7388fb6 100644
+--- a/internal/cri/server/service.go
++++ b/internal/cri/server/service.go
+@@ -115,6 +115,8 @@ type ImageService interface {
+ 	Config() criconfig.ImageConfig
+ 
+ 	UpdateRuntimeSnapshotter(runtimeName string, imagePlatform images.ImagePlatform)
++
++	SetDefaultRuntime(runtimeName string)
+ }
+ 
+ // criService implements CRIService.
+diff --git a/plugins/cri/cri.go b/plugins/cri/cri.go
+index 302aa8d..4e29cd1 100644
+--- a/plugins/cri/cri.go
++++ b/plugins/cri/cri.go
+@@ -99,6 +99,7 @@ func initCRIService(ic *plugin.InitContext) (any, error) {
+ 			imageSvc.UpdateRuntimeSnapshotter(runtimeName, imagePlatform)
+ 		}
+ 	}
++	imageSvc.SetDefaultRuntime(runtimeConfig.DefaultRuntimeName)
+ 
+ 	ws, err := ic.GetSingle(plugins.WarningPlugin)
+ 	if err != nil {

@@ -307,7 +307,39 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
   - **Exit met.** `cri/ctr-hostbind.json` lists the read-only directory, reads the single-file mount, writes `written-by-container` to the writable mount (the host sees it), and is refused a write to the read-only mount. Absolute and relative symlinks to a file outside the share are not followed out of it. Teardown, including SIGKILL of the shim, leaves no process, state directory or socket.
   - Note: macOS privacy controls (TCC) still apply to the shim, which runs as the user. Sharing `~/Documents`, `~/Desktop` or removable volumes needs the terminal or containerd to be granted access.
 
-Not yet done: critest and the walkthrough (MAC8), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC8 (done): conformance and walkthrough.**
+  - **containerd patches.** Darwin CRI treats the host's platform as the pod's, so it pulled darwin images, built darwin specs and could not decode a Linux runtime's metrics. Four small CRI fixes live in `containerd-patches/`; `containerd.sh fetch` applies them, and they are proposed upstream (MAC9):
+    - `0001`: PullImage pulls and unpacks for the runtime handler's `runtime_platforms` platform and snapshotter. A pull that names no handler is for the default runtime, which is the one a sandbox without a handler runs with. `deploy-shim.sh` makes `lcow` the default runtime (runc can't run on darwin) and gives it a `runtime_platforms` entry of `linux/arm64` (critest 1.38 passes no handler when it pulls).
+    - `0002`: the `podsandbox` controller's `Platform()` returns the sandbox runtime's `runtime_platforms` platform, so CRI builds Linux specs for the containers (namespace paths, bind options, `/etc/hosts` and the rest) and decodes their Linux metrics (stats failed with "container metrics for platform darwin: not implemented").
+    - `0003`: StopContainer returned success while the exit of a container that had just exited was still being recorded (the exit handler deletes the task first), so RemoveContainer failed with "container is still running". The LCOW task delete releases the container's disks in the guest (about 100 ms), which made the window wide. StopContainer now waits up to 10 s for the exit to be recorded.
+    - `0004`: on hosts other than Linux and Windows the pause container's spec now has the pause image's process, the pod's hostname and passthrough annotations, and the pod's `resolv.conf` (as Linux CRI adds for Kata).
+
+    With them, the shim's darwin workarounds (`completeSandboxSpec`, `completeBindMounts`, `joinSandboxNamespaces`) only act for an unpatched containerd. `completeSandboxSpec` still adds the Linux section of the pause spec, which CRI builds for darwin.
+  - **Shim.** The default sandbox hostname (the pod name) is truncated to 63 characters as kubelet does; critest's pod names are longer, and `sethostname` failed. On darwin the pod's DNS servers, when CRI passes any, replace Consomme's.
+  - **critest 1.38 results** (`containerd.sh critest --runtime-handler=lcow`, about 19 minutes): **56 passed, 4 failed, 11 skipped** of 71. Before the containerd patches: 0 passed (every pull fetched darwin images). With `0001` only: 49 passed, 15 failed.
+
+    The darwin critest build compiles only the platform-neutral specs: 71 against the 169 on Linux (security context, AppArmor, SELinux, seccomp and the other Linux-only specs are left out), so the totals don't compare directly with the Linux port's 92/27/50. Failure by failure:
+
+    | Failing spec | Class | Linux port | Why |
+    |---|---|---|---|
+    | DNS config | Also on Windows and Linux LCOW | fails the same way | Servers and search domains reach the container; `options ndots:8` doesn't, because `LCOWNetworkAdapter` has no field for options. |
+    | port mapping with only container port | macOS gap (containerd) | passes | The test dials the pod IP, and darwin CRI reports none. Needs a pod IP for VM runtimes on darwin (MAC9). |
+    | port mapping with host port and container port | macOS gap (containerd) | passes | The host port must be forwarded into the VM. Consomme supports port forwards, but darwin CRI passes no port mappings to the runtime. |
+    | portforward | Inherent on Linux; macOS gap (containerd) | fails (inherent) | CRI `PortForward` dials inside the host netns on Linux and is not implemented in darwin CRI. A VM runtime would need to own port forwarding. |
+
+    Image-identifier consistency passes once `0003` is in. The Linux port's other failures (host namespaces, mount propagation, privileged, AppArmor, OOMKilled, supplemental groups) are in specs the darwin build of critest leaves out. The 11 skipped are:
+    - 5 that critest filters out before the run;
+    - the 4 Image Volume specs, which skip themselves because darwin CRI reports image volumes as Unimplemented;
+    - 2 others that skip themselves at run time.
+  - **containerd on darwin can't hold 5000 containers.** The "list more than 5000 containers" spec passed in one full run. In another, containerd died with Go's `fatal error: thread exhaustion`, and every later spec failed against a dead socket.
+    - Go doesn't poll FIFOs on darwin, because kqueue misses the last writer's close (golang/go#24164). Each FIFO read therefore holds an OS thread, and CRI reads every container's stdout and stderr FIFOs: about 2 threads per container. The dump had 9,967 threads blocked in FIFO reads, against Go's 10,000-thread limit.
+    - macOS allows 16,384 threads per process (`kern.num_taskthreads`), so raising Go's limit only moves the ceiling.
+    - This is a containerd-on-darwin limit for any runtime, not an LCOW one. It goes on the MAC9 containerd list.
+    - After the restart, containerd recovered all 40 pods and their 8 running VMs; removing them left nothing behind.
+  - **Walkthrough.** `demo-ubuntu.sh` runs the Linux port's Ubuntu walkthrough on the Mac through CRI: pull into the lcow snapshotter, pod, container, `apt`, ping, HTTPS, stats, Plan9 bind mounts and teardown. `ExecutiveSummary.md` now leads with OpenVMM-HVF and quotes the transcript.
+  - **Exit met.** Every failure is classified above. After the full critest run and the demo, no shim, OpenVMM process, VM state directory, socket or scratch snapshot is left.
+
+Not yet done: the upstream asks (MAC9), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 
@@ -377,9 +409,10 @@ Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5
 
 ### MAC9 — Upstream asks
 - **containerd:**
-  - honour the platform in `runtime_platforms` for CRI pulls, so a VM runtime on darwin can pull `linux/arm64` images through CRI. It is a small change in `internal/cri/server/images/image_pull.go`, with an obvious need.
-  - let a VM runtime report the pod IP on darwin (a sandboxer-reported IP), since darwin CRI treats every pod as host-network.
-  - build the `podsandbox` pause container's spec for the runtime handler's target platform (`runtime_platforms` / the handler's base spec and pod annotations), not the host's. On darwin it gets a darwin spec with no `linux` section, args or pod annotations; the shim works around it (MAC4).
+  - propose `containerd-patches/0001`–`0004` (MAC8): pulls for the runtime handler's platform and snapshotter, including for the default runtime; `podsandbox` reporting the runtime's platform; StopContainer waiting for an exit being handled; and the pod's hostname, DNS, process and annotations in the pause spec on other hosts.
+  - let a VM runtime report the pod IP on darwin (a sandboxer-reported IP), and pass it the pod's port mappings (or implement `PortForward` through the runtime), since darwin CRI treats every pod as host-network. These are the three remaining critest networking failures.
+  - container I/O on darwin that doesn't hold an OS thread per FIFO (MAC8: 5000 containers exhaust Go's 10,000 threads).
+  - build the pause container's spec for the runtime's platform (its `linux` section and `base_runtime_spec`), which `0004` doesn't cover; the shim still completes it (MAC4).
 - **OpenVMM:** whatever the HVF backend needed (MAC3–MAC8), and its GIC system-register gaps. So far: the timesync IC in the VM service and the macOS ICMP fix in Consomme (MAC6 patches); see `hack/linux-port/openvmm-gaps.md` items 4, 9 and 10.
 - **hcsshim:** the darwin build of the shim and snapshotter.
 - **Apple:** re-tier [APPLE-ASKS.md](APPLE-ASKS.md) for the OpenVMM path. Block hot-plug (A1) is a Virtualization.framework gap that OpenVMM on Hypervisor.framework doesn't have; a confidential VM mode (A2) remains.

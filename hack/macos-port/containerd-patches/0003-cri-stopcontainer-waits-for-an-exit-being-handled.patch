@@ -1,0 +1,47 @@
+cri: StopContainer waits for an exit being handled
+
+When a container's task was not found, StopContainer returned success
+even if the container was still running. That happens while CRI's exit
+handler is deleting the task of a container that has just exited: the
+handler records the exit only after the delete returns. A following
+RemoveContainer then failed with "container is still running, to stop
+first". With runc the window is small; a VM-based runtime, whose task
+delete releases the container's disks in the guest (about 100 ms), hits
+it reliably, for example in critest's "should return the same image
+identifier across all APIs", whose container exits at once.
+StopContainer now waits, for at most 10 seconds, for the exit to be
+recorded.
+
+diff --git a/internal/cri/server/container_stop.go b/internal/cri/server/container_stop.go
+index bde4ff3..c482f28 100644
+--- a/internal/cri/server/container_stop.go
++++ b/internal/cri/server/container_stop.go
+@@ -134,6 +134,17 @@ func (c *criService) stopContainer(ctx context.Context, container containerstore
+ 		if state == runtime.ContainerState_CONTAINER_UNKNOWN {
+ 			return c.cleanupUnknownContainer(ctx, id, container, sandboxID)
+ 		}
++		// The task is gone but the container is still running: its exit is
++		// being handled, and the exit handler deletes the task before it
++		// records the exit. Wait for that, so that the container is stopped
++		// when StopContainer returns, as RemoveContainer requires. A runtime
++		// whose task delete is slow (a VM-based one releasing the
++		// container's disks) makes this window wide.
++		waitCtx, cancel := context.WithTimeout(ctx, exitHandlingTimeout)
++		defer cancel()
++		if err := c.waitContainerStop(waitCtx, container); err != nil {
++			log.G(ctx).WithError(err).Warnf("Task of container %q not found, but the container did not stop", id)
++		}
+ 		return nil
+ 	}
+ 
+@@ -255,6 +266,10 @@ func (c *criService) stopContainer(ctx context.Context, container containerstore
+ 
+ // waitContainerStop waits for container to be stopped until context is
+ // cancelled or the context deadline is exceeded.
++// exitHandlingTimeout bounds how long StopContainer waits for the exit of a
++// container whose task is already deleted to be recorded.
++const exitHandlingTimeout = 10 * time.Second
++
+ func (c *criService) waitContainerStop(ctx context.Context, container containerstore.Container) error {
+ 	select {
+ 	case <-ctx.Done():

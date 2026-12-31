@@ -1,20 +1,282 @@
-# Linux containers in utility VMs on macOS (Virtualization.framework)
+# Linux containers in utility VMs on macOS
 
-*Executive summary of the hcsshim macOS-host port (branch `macos-port` on `KenGordon/hcsshim`, commit `60b7c52`), with captured evidence. 31 December 2026.*
+*Executive summary of the hcsshim macOS-host port (branch `macos-port` on `KenGordon/hcsshim`), with captured evidence. Updated at milestone MAC8, 31 December 2026.*
 
 ## TL;DR
 
-- **What:** the macOS port is the third host for hcsshim's LCOW stack, after Windows/HCS and the Linux/OpenVMM port ([../linux-port/ExecutiveSummary.md](../linux-port/ExecutiveSummary.md)). Each pod will run in its own Linux utility VM (UVM) on Apple's **Virtualization.framework (VZ)**, driven by unmodified containerd and crictl. Only Linux containers are supported, on Apple silicon (arm64).
-- **How:** the shim stays Go and cgo-free. VZ is driven by a small Swift helper process (`vzvmm`), as OpenVMM is on Linux. The guest is the **same GCS source** built with a `virtioguest` tag, so the Hyper-V GCS binary is unaffected. The tag names the device model, not the VMM, so a later Cloud Hypervisor port would reuse the same guest build.
-  - The one hard gap is that VZ can't hot-plug block devices, yet every container start attaches its image layers and scratch disk.
-  - The port bridges this by presenting those disks as **files in a virtio-fs share** that the guest attaches as **loop devices**. Everything above the device lookup is unchanged: the host SCSI controller, the `MappedVirtualDisk`/`SCSIDevice` messages, and the guest's dm-verity, policy and mount path.
-- **Status:** the foundations are done and proven on this Mac.
-  - The guest disk scheme is implemented, unit tested, and demonstrated end to end. That includes dm-verity rejecting a layer the host tampered with.
-  - The guest initrd, rootfs and kernel now build **entirely locally**, in Apple's `container` tool.
-  - The `vzvmm` helper, the shim and the snapshotter on darwin, and containerd/crictl on the Mac are next ([PLAN.md](PLAN.md)).
-- **Update after `60b7c52` (direction change, D-M10):** OpenVMM's Hypervisor.framework backend was tested on this Mac and runs the **standard, unchanged guest**: VMBus SCSI hot-plug works, and a busybox container runs through the Linux port's VM service and gcsprobe (`hvf-probe.sh`). The plan is now **OpenVMM on Hypervisor.framework first**, reusing the Linux port's shim, VM backend and snapshotter, with VZ kept as a secondary backend (the VZ track in PLAN.md). The VZ design below stays valid for that track, and its guest work carries over to a Cloud Hypervisor port. The guest also boots under VZ now (`vzvmm boot`, `boot-vz.sh`, MAC1/MAC2).
+- **What:** the macOS port is the third host for hcsshim's LCOW stack, after Windows/HCS and the Linux/OpenVMM port ([../linux-port/ExecutiveSummary.md](../linux-port/ExecutiveSummary.md)). Each pod runs in its own Linux utility VM (UVM) on Apple silicon, driven by upstream containerd and crictl. Only Linux containers are supported, arm64 only for now.
+- **How:** **OpenVMM on Apple's Hypervisor.framework** runs the **standard, unchanged LCOW guest**: the same GCS, the same VMBus devices, SCSI hot-plug for layers and scratch, and dm-verity and policy where they always were. On the host, the macOS port reuses the Linux port's shim, VM backend and lcow snapshotter, built for darwin. It adds three darwin pieces:
+  - networking through Consomme, OpenVMM's user-mode NAT, so the port needs no network namespaces, tap devices or privileges;
+  - an in-process Plan9 server for host bind mounts, confined with Go's `os.Root`;
+  - shim-side completion of what darwin CRI leaves out of Linux specs.
 
-## How it works
+  Everything runs as the user.
+- **Status:** an Ubuntu 26.04 pod runs end to end on the Mac (the [walkthrough](#walkthrough-ubuntu-2604-in-an-lcow-pod-on-macos)). It pulls through CRI, runs `apt`, reaches the network with ICMP and HTTPS, reads and writes host directories, and reports stats, and teardown leaves nothing behind.
+  - critest 1.38: **56 passed, 4 failed, 11 skipped** ([conformance](#conformance-critest-138)). The 4 failures are 3 that need host port forwarding (not wired up yet) and DNS `options`, which Windows and Linux LCOW also drop.
+  - That needs four small CRI fixes in containerd, kept as patches in `containerd-patches/` and proposed upstream (MAC9): darwin CRI otherwise pulls darwin images and builds darwin specs for a Linux VM runtime.
+- **History:** the port began on Virtualization.framework (VZ). VZ needs a Swift helper (`vzvmm`) and a guest built for virtio (`virtioguest`), and VZ can't hot-plug block devices. The design for that gap (disk files in a virtio-fs share, attached as loop devices) is implemented and proven below. OpenVMM on Hypervisor.framework (decision D-M10) avoids all three, so it became the primary path. VZ remains a secondary track, and its virtio guest work carries over to a Cloud Hypervisor port.
+
+## How it works (OpenVMM on Hypervisor.framework)
+
+```mermaid
+flowchart LR
+  crictl["crictl / kubelet"] -->|CRI| ctrd["containerd 2.4.4<br/>(darwin build + CRI patches)"]
+  ctrd -->|snapshot + diff API| snap["lcow snapshotter<br/>layer.vhd / sandbox.vhd on APFS"]
+  ctrd -->|task API| shim["containerd-shim-lcow-v2<br/>(darwin build, no cgo)"]
+  shim -->|VM service, ttrpc| ovmm["OpenVMM process<br/>Hypervisor.framework"]
+  shim -->|GCS bridge over hvsocket| gcs
+  shim -->|Plan9 over hvsocket| p9["in-process Plan9 server<br/>(os.Root)"]
+  ovmm -.Consomme NAT.-> net(("host sockets"))
+  ovmm -.-> uvm
+  subgraph uvm["Utility VM per pod (standard LCOW guest, VMBus)"]
+    gcs["GCS"] --> runc["runc"] --> c["containers"]
+  end
+```
+
+| Piece | Windows (HCS) | Linux (`linux-port`) | macOS (this port) |
+|---|---|---|---|
+| VMM | HCS | OpenVMM process on `/dev/mshv` | OpenVMM process on Hypervisor.framework |
+| Device model seen by the guest | VMBus | VMBus (emulated by OpenVMM) | VMBus (emulated by OpenVMM) |
+| Guest | LCOW guest | unchanged | unchanged (kernel config `kernel-hv.config`, arm64) |
+| Layers and scratch | SCSI hot-add | SCSI hot-add | SCSI hot-add |
+| Pod network | HNS endpoint | tap device in the CNI netns | Consomme NAT, one NIC per VM, no host privileges |
+| Host bind mounts | Plan9 (HCS) | Plan9 server, chroot helper | Plan9 server in the shim, `os.Root` |
+| Guest artefact build | Windows pipeline | remote Linux VM | locally on the Mac (Apple `container`) |
+
+## Walkthrough: Ubuntu 26.04 in an LCOW pod on macOS
+
+Captured with `demo-ubuntu.sh` on an M2 Max (macOS 27.3.1) at the MAC8 commit. The VMM is OpenVMM on Hypervisor.framework, the guest is the standard (Hyper-V device model) LCOW guest with the `kernel-hv.config` kernel, and containerd is upstream 2.4.4 built for darwin with the four CRI patches in `containerd-patches/`. Everything runs as the user: no root, no kernel extension, no Linux helper VM.
+
+### 1. The host: a private containerd with the `lcow` runtime
+
+`lcow` is the default runtime, and its `runtime_platforms` entry makes CRI pull `linux/arm64` images into the lcow snapshotter.
+
+```text
+$ sw_vers; uname -sm; sysctl -n hw.ncpu hw.memsize
+ProductName:		macOS
+ProductVersion:		27.3.1
+BuildVersion:		26C91
+Darwin arm64
+12
+68719476736
+$ crictl version
+Version:  0.1.0
+RuntimeName:  containerd
+RuntimeVersion:  v2.4.4
+RuntimeApiVersion:  v1
+$ sed -n '1,22p' ~/hcsshim-macos-port/ctrd/conf.d/lcow.toml
+[plugins."io.containerd.cri.v1.runtime".containerd]
+  default_runtime_name = "lcow"
+[plugins."io.containerd.cri.v1.images".runtime_platforms.lcow]
+  platform = "linux/arm64"
+  snapshotter = "lcow"
+[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.lcow]
+  runtime_type = "io.containerd.runhcs.v1"
+  runtime_path = "~/hcsshim-macos-port/shim/containerd-shim-lcow-v2"
+  sandboxer = "podsandbox"
+  snapshotter = "lcow"
+  base_runtime_spec = "~/hcsshim-macos-port/shim/base-spec.json"
+  pod_annotations = ["io.microsoft.*"]
+  container_annotations = ["io.microsoft.*"]
+  [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.lcow.options]
+    Debug = true
+    LogLevel = "debug"
+    SandboxPlatform = "linux/arm64"
+    BootFilesRootPath = "~/hcsshim-macos-port/shim/LinuxBootFiles"
+$ ls hack/macos-port/containerd-patches
+0001-cri-pull-images-for-the-runtime-handler-s-platform.patch
+0002-cri-podsandbox-reports-the-runtime-s-platform.patch
+0003-cri-stopcontainer-waits-for-an-exit-being-handled.patch
+0004-cri-podsandbox-gives-vm-runtimes-on-other-hosts-the-pod-s-hostname-dns-and-annotations.patch
+```
+
+### 2. Pulling: each layer becomes an ext4 `layer.vhd` on APFS
+
+The snapshotter converts each layer with the pure-Go `tar2ext4`; nothing Linux runs on the host.
+
+```text
+$ crictl rmi mcr.microsoft.com/mirror/docker/library/ubuntu:resolute >/dev/null
+$ time crictl pull mcr.microsoft.com/mirror/docker/library/ubuntu:resolute
+Image is up to date for sha256:0451ca0f4ace371d58fd8147a8f7312f5e11a87040059f60e58433325047d7f6
+
+real	0m17.123s
+user	0m0.011s
+sys	0m0.008s
+$ find ~/hcsshim-macos-port/ctrd/lcow/root/snapshots -name layer.vhd -newer $TMP/t0 -exec ls -lsh {} +
+296008 -rw-r--r--  1 user  staff   132M 31 Dec 22:30 ~/hcsshim-macos-port/ctrd/lcow/root/snapshots/10783/layer.vhd
+   136 -rw-r--r--  1 user  staff    65K 31 Dec 22:30 ~/hcsshim-macos-port/ctrd/lcow/root/snapshots/10784/layer.vhd
+$ file -b ~/hcsshim-macos-port/ctrd/lcow/root/snapshots/10783/layer.vhd
+Linux rev 1.0 ext2 filesystem data, UUID=00000000-0000-0000-0000-000000000000 (extents) (large files) (huge files)
+$ file -b ~/hcsshim-macos-port/ctrd/lcow/root/snapshots/10784/layer.vhd
+Linux rev 1.0 ext2 filesystem data, UUID=00000000-0000-0000-0000-000000000000 (extents) (large files) (huge files)
+```
+
+### 3. The pod: one OpenVMM utility VM per pod
+
+The pod starts in under a second. The shim and its OpenVMM process are ordinary user processes.
+
+```text
+$ cat pod.json
+{"metadata":{"name":"mac-net","namespace":"default","uid":"mac-net-uid","attempt":1},
+ "hostname":"mac-net",
+ "log_directory":"/tmp/lcow-pod-logs"}
+$ time crictl runp pod.json
+5ffb1158a9f3ffb776cf309afc73353169de3fdfe86d1287bdbc3554aab3b7b0
+
+real	0m0.892s
+user	0m0.013s
+sys	0m0.009s
+$ crictl pods
+POD ID              CREATED                  STATE               NAME                NAMESPACE           ATTEMPT             RUNTIME
+5ffb1158a9f3f       Less than a second ago   Ready               mac-net             default             1                   (default)
+$ ps -eo pid,comm | awk '$2 ~ /(containerd-shim-lcow-v2|openvmm)$/'
+39432 ~/hcsshim-macos-port/shim/containerd-shim-lcow-v2
+39434 ~/hcsshim-macos-port/shim/openvmm
+```
+
+### 4. The container
+
+```text
+$ cat ctr-ubuntu.json
+{"metadata":{"name":"ubuntu"},"image":{"image":"mcr.microsoft.com/mirror/docker/library/ubuntu:resolute"},
+ "command":["/bin/sh","-c","echo hello from ubuntu in lcow; exec sleep infinity"],"log_path":"ubuntu.log"}
+$ CTR=$(crictl create $POD ctr-ubuntu.json pod.json); echo $CTR
+c03e96381d951f9dd657d7f3cbeddee7c545e4032ff300f0ee166a4740fe6fdf
+$ crictl start $CTR
+c03e96381d951f9dd657d7f3cbeddee7c545e4032ff300f0ee166a4740fe6fdf
+$ crictl ps
+CONTAINER           IMAGE                                                     CREATED                  STATE               NAME                ATTEMPT             POD ID              POD                 NAMESPACE
+c03e96381d951       mcr.microsoft.com/mirror/docker/library/ubuntu:resolute   Less than a second ago   Running             ubuntu              0                   5ffb1158a9f3f       unknown             unknown
+$ crictl logs $CTR
+hello from ubuntu in lcow
+```
+
+### 5. Inside the container
+
+The pod's hostname, the guest kernel, Consomme's NAT network (guest `10.0.0.2`, gateway and DNS `10.0.0.1`), `apt`, ICMP and HTTPS out, and CRI stats decoded from the guest's cgroup metrics. The scratch disks are 20 GB sparse files.
+
+```text
+$ crictl exec $CTR cat /etc/os-release
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+VERSION_CODENAME=resolute
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=resolute
+LOGO=ubuntu-logo
+$ crictl exec $CTR uname -a
+Linux mac-net 6.6.165.2-lcow-hv #1 SMP Thu Dec 31 21:22:45 UTC 2026 aarch64 GNU/Linux
+$ crictl exec $CTR hostname
+mac-net
+$ crictl exec $CTR nproc
+2
+$ crictl exec $CTR free -m
+               total        used        free      shared  buff/cache   available
+Mem:             906         217         714         111         127         689
+Swap:              0           0           0
+$ crictl exec $CTR df -h /
+Filesystem      Size  Used Avail Use% Mounted on
+overlay          20G   56K   19G   1% /
+$ crictl exec $CTR cat /etc/resolv.conf
+nameserver 10.0.0.1
+$ crictl exec $CTR sh -c 'apt-get update 2>&1 | tail -3'
+Get:17 http://archive.ubuntu.com/ubuntu resolute-backports/universe arm64 Packages [3304 B]
+Fetched 30.0 MB in 1s (20.6 MB/s)
+Reading package lists...
+$ crictl exec $CTR sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -q iputils-ping iproute2 curl 2>&1 | tail -2'
+Processing triggers for procps (2:4.0.4-9ubuntu1) ...
+Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+$ crictl exec $CTR ip -br addr
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+eth0             UP             10.0.0.2/24 fd64:a050:cea6::aff:fe00:2/64 fe80::aff:fe00:2/64 
+$ crictl exec $CTR ip route
+default via 10.0.0.1 dev eth0 
+10.0.0.0/24 dev eth0 proto kernel scope link src 10.0.0.2 
+$ crictl exec $CTR ping -c 3 1.1.1.1
+PING 1.1.1.1 (1.1.1.1) 56(84) bytes of data.
+64 bytes from 1.1.1.1: icmp_seq=1 ttl=59 time=16.3 ms
+64 bytes from 1.1.1.1: icmp_seq=2 ttl=59 time=10.8 ms
+64 bytes from 1.1.1.1: icmp_seq=3 ttl=59 time=10.4 ms
+
+--- 1.1.1.1 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2006ms
+rtt min/avg/max/mdev = 10.370/12.480/16.304/2.708 ms
+$ crictl exec $CTR sh -c 'curl -sSI https://www.microsoft.com | head -1'
+HTTP/2 200 
+$ crictl stats $CTR | sed 's/\x1b\[[0-9;]*[A-Za-z]//g'
+CONTAINER           NAME                CPU %               MEM                 DISK                INODES              SWAP
+c03e96381d951       ubuntu              0.00                135.3MB             0B                  0                   0B
+$ find ~/hcsshim-macos-port/ctrd/lcow/root/snapshots -name sandbox.vhd -newer $TMP/t0 -exec ls -lsh {} +
+656464 -rw-------  1 user  staff    20G 31 Dec 22:30 ~/hcsshim-macos-port/ctrd/lcow/root/snapshots/10785/sandbox.vhd
+426072 -rw-------  1 user  staff    20G 31 Dec 22:30 ~/hcsshim-macos-port/ctrd/lcow/root/snapshots/10786/sandbox.vhd
+```
+
+### 6. Host directories bind-mounted over Plan9
+
+The shim serves each share itself, confined with Go's `os.Root`. The read-only mount refuses writes, and the host sees what the container writes.
+
+```text
+$ cat $TMP/ctr-hostbind.json
+{"metadata":{"name":"hostbind"},"image":{"image":"docker.io/library/busybox:1.37"},
+ "command":["/bin/sh","-c","ls /hostdata; cat /hostfile; echo written-by-container > /rw/out; touch /hostdata/new 2>/dev/null && echo ro-FAILED || echo ro-ok; sleep 3600"],
+ "log_path":"hostbind.log",
+ "mounts":[{"container_path":"/hostdata","host_path":"$TMP/ro","readonly":true},
+           {"container_path":"/hostfile","host_path":"$TMP/ro/file.txt","readonly":true},
+           {"container_path":"/rw","host_path":"$TMP/rw"}]}
+$ CTR2=$(crictl create $POD $TMP/ctr-hostbind.json pod.json); crictl start $CTR2
+3e67007467d8e0c9a3c7ce696a16bddef6889dfc1b1ba30867a9996c622f2d3b
+$ crictl logs $CTR2
+file.txt
+hello from the Mac
+ro-ok
+$ cat $TMP/rw/out
+written-by-container
+$ crictl exec $CTR2 sh -c 'mount | grep -e hostdata -e /rw'
+/run/mounts/plan9/0-ro on /hostdata type 9p (ro,relatime,aname=0,access=client,msize=65536,trans=fd,rfd=17,wfd=17)
+/run/mounts/plan9/2-rw on /rw type 9p (rw,relatime,aname=2,access=client,msize=65536,trans=fd,rfd=17,wfd=17)
+```
+
+### 7. Teardown leaves nothing behind
+
+```text
+$ crictl stopp $POD; crictl rmp $POD
+Stopped sandbox 5ffb1158a9f3ffb776cf309afc73353169de3fdfe86d1287bdbc3554aab3b7b0
+Removed sandbox 5ffb1158a9f3ffb776cf309afc73353169de3fdfe86d1287bdbc3554aab3b7b0
+$ pgrep -f '~/hcsshim-macos-port/shim/(containerd-shim-lcow-v2|openvmm)' | wc -l
+       0
+$ find ~/hcsshim-macos-port/ctrd/lcow/root/snapshots -name sandbox.vhd | wc -l
+       0
+```
+
+
+## Conformance: critest 1.38
+
+`containerd.sh critest --runtime-handler=lcow`, about 19 minutes: **56 passed, 4 failed, 11 skipped**. The darwin build of critest compiles only the platform-neutral specs (71, against 169 on Linux), so the totals don't compare directly with the Linux port's.
+
+| Failing spec | Class | Why |
+|---|---|---|
+| DNS config | Also on Windows and Linux LCOW | Name servers and search domains reach the container; `options` don't (`LCOWNetworkAdapter` has no field for them). |
+| port mapping, container port only | macOS gap, in containerd | The test dials the pod IP, and darwin CRI reports none. |
+| port mapping, host port | macOS gap, in containerd | Consomme can forward host ports, but darwin CRI passes no port mappings to the runtime. |
+| portforward | Inherent on Linux; macOS gap, in containerd | CRI `PortForward` isn't implemented on darwin; a VM runtime would need to own it. |
+
+The skips are the 4 Image Volume specs (darwin CRI reports image volumes as unimplemented), 5 specs critest filters out up front, and 2 that skip themselves at run time.
+
+Getting there took four small CRI fixes in containerd. Without them every spec failed, because CRI pulled darwin images; with the pull fix alone, 49 passed. They are in `containerd-patches/` and proposed upstream:
+- pulls use the runtime handler's platform and snapshotter, also for the default runtime;
+- `podsandbox` reports the runtime's platform, so containers get Linux specs and Linux metrics decoding;
+- StopContainer waits for an exit that is being handled;
+- the pause spec on other hosts carries the pod's hostname, DNS, process and annotations.
+
+One limit belongs to containerd on darwin whatever the runtime. Go reads FIFOs on darwin with a blocked OS thread each, and CRI reads each container's stdout and stderr. The 5000-container listing spec therefore sits right at Go's 10,000-thread limit: it passed once and, in another run, took containerd down.
+
+## The VZ track: how it would work
 
 ```mermaid
 flowchart LR
@@ -31,7 +293,7 @@ flowchart LR
   end
 ```
 
-The macOS host sits alongside the other two:
+With VZ, the macOS host would sit alongside the other two like this:
 
 | Piece | Windows (HCS) | Linux (`linux-port`) | macOS (this port) |
 |---|---|---|---|
@@ -55,9 +317,9 @@ The macOS host sits alongside the other two:
 
 Integrity doesn't rest on the share. A host can change a file under the guest, just as it can change a SCSI disk. dm-verity checks every block read against the root hash, and the policy checks that root hash.
 
-## Evidence
+## VZ track evidence
 
-All of the following was captured on the Mac at commit `60b7c52`.
+All of the following was captured on the Mac at commit `60b7c52`, before the switch to OpenVMM.
 
 > **Note:** after this capture, the guest build tag was renamed from `vzguest` to `virtioguest`. `scsi_vz.go` was split into `scsi_virtio.go` (virtio-level: the slot table, controller mapping, `AttachCheck` and a disk-backend seam) and `scsi_virtio_share.go` (the VZ virtio-fs and loop backend). Behaviour is unchanged, and the test suites in step 4 pass again after the rename. The captured output below keeps the old names.
 
@@ -254,22 +516,22 @@ $S/state/disks/rw:
 
 ## Where it stands
 
-- **Done:**
-  - the plan ([PLAN.md](PLAN.md)), with decisions D-M1 to D-M10;
-  - the guest disk scheme and its host helper, with unit tests and the end-to-end proof above;
+- **Done** (milestones MAC0–MAC8 in [PLAN.md](PLAN.md)):
+  - a private containerd 2.4.4, crictl and critest on the Mac;
   - local builds of the guest initrd, rootfs and kernel;
-  - a short list of asks for Apple ([APPLE-ASKS.md](APPLE-ASKS.md)), limited to the two things only Apple can provide: block-device hot-plug and a confidential VM mode.
-- **Next** (milestones MAC0–MAC9 in PLAN.md):
-  - containerd 2.4.x and crictl on the Mac;
-  - booting the built guest and reaching the GCS bridge over vsock;
-  - the `vzvmm` helper;
-  - the shim and snapshotter on darwin;
-  - host-network pods (CNI network namespaces aren't available on darwin, D-M3);
-  - then a crictl walkthrough like the Linux port's, and critest.
-- **Open before `vzvmm`:**
-  - D-M10: whether OpenVMM's macOS (Hypervisor.framework) backend could run the standard, unchanged guest instead;
-  - the D-M9 review of a VMM abstraction owned by hcsshim, with native adaptors for HCS, OpenVMM, VZ and possibly Cloud Hypervisor.
+  - the shim's VM backend on OpenVMM-HVF;
+  - the shim and lcow snapshotter under containerd;
+  - images;
+  - Consomme networking;
+  - Plan9 host bind mounts;
+  - critest and the walkthrough above.
+- **Next (MAC9):** upstream the fixes the port needed. These are the four containerd CRI patches, the two OpenVMM patches (the timesync IC in the VM service, and Consomme's ICMP on macOS) and the darwin build of the shim. The asks list also includes a pod IP for VM runtimes on darwin CRI and the confidential-VM ask for Apple ([APPLE-ASKS.md](APPLE-ASKS.md)).
 - **Known gaps:**
-  - no paravirtual clock on VZ (time sync is disabled for now);
+  - no host port forwarding into pods yet (Consomme supports it, but it isn't wired to CRI);
+  - CRI reports no pod IP on darwin;
+  - DNS `options` aren't passed to the guest (as on Windows and Linux LCOW);
   - only arm64 images until Rosetta is wired in (D-M6);
   - no confidential mode on Apple silicon.
+- **Open:**
+  - the D-M9 review of a VMM abstraction owned by hcsshim, with native adaptors for HCS, OpenVMM, VZ and possibly Cloud Hypervisor;
+  - the VZ track (PLAN.md), deferred.

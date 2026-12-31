@@ -1,0 +1,82 @@
+cri: podsandbox reports the runtime's platform
+
+The podsandbox controller reported the host's platform for every
+sandbox, so on a darwin host CRI built darwin specs for the containers
+of a VM-based runtime that runs Linux guests (runtime_platforms platform
+linux/arm64), and could not decode their metrics ("container metrics
+for platform darwin: not implemented"). Platform now returns the
+platform configured for the sandbox's runtime handler (or the default
+runtime) in runtime_platforms, else the host's.
+
+diff --git a/internal/cri/server/podsandbox/controller.go b/internal/cri/server/podsandbox/controller.go
+index 55ed3d6..d792f26 100644
+--- a/internal/cri/server/podsandbox/controller.go
++++ b/internal/cri/server/podsandbox/controller.go
+@@ -126,7 +126,24 @@ type Controller struct {
+ 
+ var _ sandbox.Controller = (*Controller)(nil)
+ 
+-func (c *Controller) Platform(_ctx context.Context, _sandboxID string) (imagespec.Platform, error) {
++// Platform returns the platform the sandbox's runtime runs: the platform
++// configured for the runtime in runtime_platforms, else the host's. A
++// VM-based runtime can run another OS (for example linux/arm64 guests on a
++// darwin host), and CRI builds container specs and decodes metrics for it.
++func (c *Controller) Platform(_ctx context.Context, sandboxID string) (imagespec.Platform, error) {
++	if sb := c.store.Get(sandboxID); sb != nil {
++		handler := sb.Metadata.RuntimeHandler
++		if handler == "" {
++			handler = c.config.DefaultRuntimeName
++		}
++		if rp, ok := c.imageConfig.RuntimePlatforms[handler]; ok && rp.Platform != "" {
++			p, err := platforms.Parse(rp.Platform)
++			if err != nil {
++				return imagespec.Platform{}, fmt.Errorf("runtime %q platform %q: %w", handler, rp.Platform, err)
++			}
++			return p, nil
++		}
++	}
+ 	return platforms.DefaultSpec(), nil
+ }
+ 
+diff --git a/internal/cri/server/podsandbox/controller_test.go b/internal/cri/server/podsandbox/controller_test.go
+index ff01558..336b1e6 100644
+--- a/internal/cri/server/podsandbox/controller_test.go
++++ b/internal/cri/server/podsandbox/controller_test.go
+@@ -21,6 +21,8 @@ import (
+ 	"testing"
+ 	"time"
+ 
++	"github.com/containerd/platforms"
++	imagespec "github.com/opencontainers/image-spec/specs-go/v1"
+ 	"github.com/stretchr/testify/assert"
+ 
+ 	criconfig "github.com/containerd/containerd/v2/internal/cri/config"
+@@ -86,3 +88,28 @@ func Test_Status(t *testing.T) {
+ 	}
+ 	assert.Equal(t, s.State, sandboxstore.StateNotReady.String())
+ }
++
++func TestPlatform(t *testing.T) {
++	controller := newControllerService()
++	controller.config.DefaultRuntimeName = "vm"
++	controller.imageConfig.RuntimePlatforms = map[string]criconfig.ImagePlatform{
++		"vm":   {Platform: "windows/amd64", Snapshotter: "vm"},
++		"snap": {Snapshotter: "other"},
++	}
++	for id, handler := range map[string]string{"named": "vm", "default": "", "snapshotter-only": "snap", "other": "runc"} {
++		sb := types.NewPodSandbox(id, sandboxstore.Status{State: sandboxstore.StateReady})
++		sb.Metadata = sandboxstore.Metadata{ID: id, RuntimeHandler: handler}
++		assert.NoError(t, controller.store.Save(sb))
++	}
++	for id, want := range map[string]imagespec.Platform{
++		"named":            {OS: "windows", Architecture: "amd64"},
++		"default":          {OS: "windows", Architecture: "amd64"},
++		"snapshotter-only": platforms.DefaultSpec(),
++		"other":            platforms.DefaultSpec(),
++		"unknown-sandbox":  platforms.DefaultSpec(),
++	} {
++		p, err := controller.Platform(context.Background(), id)
++		assert.NoError(t, err)
++		assert.Equal(t, want, p, id)
++	}
++}

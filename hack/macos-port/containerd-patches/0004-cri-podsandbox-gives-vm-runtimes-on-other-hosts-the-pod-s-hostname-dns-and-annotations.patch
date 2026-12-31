@@ -1,0 +1,282 @@
+cri: podsandbox gives VM runtimes on other hosts the pod's hostname, DNS and annotations
+
+On hosts other than Linux and Windows (darwin, freebsd) the sandbox
+container spec had only CRI's annotations: no process (the pause
+image's entrypoint was not read), no hostname, no passthrough pod
+annotations (pod_annotations) and no DNS. Sandboxes on these hosts are
+run by VM-based runtimes, which set up the pod in their VM from that
+spec, as they do on Linux and Windows. The spec now has the pause
+image's process, the pod's hostname and passthrough annotations, and,
+for a pod with a DNS config, the pod's resolv.conf mounted at
+/etc/resolv.conf, as on Linux for Kata. parseDNSOptions and
+getResolvPath move to the shared helpers, and TestSandboxContainerSpec
+runs on these hosts too.
+
+diff --git a/internal/cri/server/podsandbox/helpers.go b/internal/cri/server/podsandbox/helpers.go
+index 9426844..539cef2 100644
+--- a/internal/cri/server/podsandbox/helpers.go
++++ b/internal/cri/server/podsandbox/helpers.go
+@@ -20,6 +20,7 @@ import (
+ 	"context"
+ 	"fmt"
+ 	"path/filepath"
++	"strings"
+ 
+ 	"github.com/containerd/typeurl/v2"
+ 	runtimespec "github.com/opencontainers/runtime-spec/specs-go"
+@@ -106,3 +107,31 @@ func getMetadata(ctx context.Context, container containerd.Container) (*sandboxs
+ 	}
+ 	return meta, nil
+ }
++
++// resolvConfPath is the abs path of resolv.conf on host or container.
++const resolvConfPath = "/etc/resolv.conf"
++
++// getResolvPath returns resolv.conf filepath for specified sandbox.
++func (c *Controller) getResolvPath(id string) string {
++	return filepath.Join(c.getSandboxRootDir(id), "resolv.conf")
++}
++
++// parseDNSOptions parse DNS options into resolv.conf format content,
++// if none option is specified, will return empty with no error.
++func parseDNSOptions(servers, searches, options []string) (string, error) {
++	resolvContent := ""
++
++	if len(searches) > 0 {
++		resolvContent += fmt.Sprintf("search %s\n", strings.Join(searches, " "))
++	}
++
++	if len(servers) > 0 {
++		resolvContent += fmt.Sprintf("nameserver %s\n", strings.Join(servers, "\nnameserver "))
++	}
++
++	if len(options) > 0 {
++		resolvContent += fmt.Sprintf("options %s\n", strings.Join(options, " "))
++	}
++
++	return resolvContent, nil
++}
+diff --git a/internal/cri/server/podsandbox/helpers_linux.go b/internal/cri/server/podsandbox/helpers_linux.go
+index 55d9df2..d19f6d8 100644
+--- a/internal/cri/server/podsandbox/helpers_linux.go
++++ b/internal/cri/server/podsandbox/helpers_linux.go
+@@ -54,8 +54,6 @@ const (
+ 	devShm = "/dev/shm"
+ 	// etcHosts is the default path of /etc/hosts file.
+ 	etcHosts = "/etc/hosts"
+-	// resolvConfPath is the abs path of resolv.conf on host or container.
+-	resolvConfPath = "/etc/resolv.conf"
+ )
+ 
+ // getCgroupsPath generates container cgroups path.
+@@ -79,11 +77,6 @@ func (c *Controller) getSandboxHosts(id string) string {
+ 	return filepath.Join(c.getSandboxRootDir(id), "hosts")
+ }
+ 
+-// getResolvPath returns resolv.conf filepath for specified sandbox.
+-func (c *Controller) getResolvPath(id string) string {
+-	return filepath.Join(c.getSandboxRootDir(id), "resolv.conf")
+-}
+-
+ // getSandboxDevShm returns the shm file path inside the sandbox root directory.
+ func (c *Controller) getSandboxDevShm(id string) string {
+ 	return filepath.Join(c.getVolatileSandboxRootDir(id), "shm")
+diff --git a/internal/cri/server/podsandbox/sandbox_run_linux.go b/internal/cri/server/podsandbox/sandbox_run_linux.go
+index f808b0c..171756f 100644
+--- a/internal/cri/server/podsandbox/sandbox_run_linux.go
++++ b/internal/cri/server/podsandbox/sandbox_run_linux.go
+@@ -20,7 +20,6 @@ import (
+ 	"fmt"
+ 	"os"
+ 	"strconv"
+-	"strings"
+ 
+ 	"github.com/containerd/containerd/v2/pkg/oci"
+ 	"github.com/moby/sys/userns"
+@@ -321,26 +320,6 @@ func (c *Controller) setupSandboxFiles(id string, config *runtime.PodSandboxConf
+ 	return nil
+ }
+ 
+-// parseDNSOptions parse DNS options into resolv.conf format content,
+-// if none option is specified, will return empty with no error.
+-func parseDNSOptions(servers, searches, options []string) (string, error) {
+-	resolvContent := ""
+-
+-	if len(searches) > 0 {
+-		resolvContent += fmt.Sprintf("search %s\n", strings.Join(searches, " "))
+-	}
+-
+-	if len(servers) > 0 {
+-		resolvContent += fmt.Sprintf("nameserver %s\n", strings.Join(servers, "\nnameserver "))
+-	}
+-
+-	if len(options) > 0 {
+-		resolvContent += fmt.Sprintf("options %s\n", strings.Join(options, " "))
+-	}
+-
+-	return resolvContent, nil
+-}
+-
+ // cleanupSandboxFiles unmount some sandbox files, we rely on the removal of sandbox root directory to
+ // remove these files. Unmount should *NOT* return error if the mount point is already unmounted.
+ func (c *Controller) cleanupSandboxFiles(id string, config *runtime.PodSandboxConfig) error {
+diff --git a/internal/cri/server/podsandbox/sandbox_run_other.go b/internal/cri/server/podsandbox/sandbox_run_other.go
+index 35a262e..f2c3fab 100644
+--- a/internal/cri/server/podsandbox/sandbox_run_other.go
++++ b/internal/cri/server/podsandbox/sandbox_run_other.go
+@@ -19,16 +19,51 @@
+ package podsandbox
+ 
+ import (
++	"fmt"
++
+ 	"github.com/containerd/containerd/v2/core/snapshots"
+ 	"github.com/containerd/containerd/v2/internal/cri/annotations"
++	customopts "github.com/containerd/containerd/v2/internal/cri/opts"
++	"github.com/containerd/containerd/v2/internal/cri/util"
+ 	"github.com/containerd/containerd/v2/pkg/oci"
+ 	imagespec "github.com/opencontainers/image-spec/specs-go/v1"
+ 	runtimespec "github.com/opencontainers/runtime-spec/specs-go"
+ 	runtime "k8s.io/cri-api/pkg/apis/runtime/v1"
+ )
+ 
+-func (c *Controller) sandboxContainerSpec(id string, config *runtime.PodSandboxConfig, _ *imagespec.ImageConfig, _ string, _ []string) (_ *runtimespec.Spec, _ error) {
+-	return c.runtimeSpec(id, oci.WithAnnotations(annotations.DefaultCRIAnnotations(id, "", c.getSandboxImageName(), config, true)))
++// sandboxContainerSpec generates the sandbox container spec. Sandboxes on
++// these hosts are run by VM-based runtimes, so the spec carries what such a
++// runtime needs to set up the pod in its VM, as on Linux and Windows: the
++// pause image's process, the pod's hostname and passthrough annotations, and
++// the pod's resolv.conf when the pod has a DNS config (as on Linux for Kata).
++func (c *Controller) sandboxContainerSpec(id string, config *runtime.PodSandboxConfig,
++	imageConfig *imagespec.ImageConfig, _ string, runtimePodAnnotations []string) (*runtimespec.Spec, error) {
++	if len(imageConfig.Entrypoint) == 0 && len(imageConfig.Cmd) == 0 {
++		// Pause image must have entrypoint or cmd.
++		return nil, fmt.Errorf("invalid empty entrypoint and cmd in image config %+v", imageConfig)
++	}
++	specOpts := []oci.SpecOpts{
++		oci.WithEnv(imageConfig.Env),
++		oci.WithHostname(config.GetHostname()),
++		oci.WithProcessArgs(append(imageConfig.Entrypoint, imageConfig.Cmd...)...),
++	}
++	if imageConfig.WorkingDir != "" {
++		specOpts = append(specOpts, oci.WithProcessCwd(imageConfig.WorkingDir))
++	}
++	if config.GetDnsConfig() != nil {
++		specOpts = append(specOpts, oci.WithMounts([]runtimespec.Mount{{
++			Source:      c.getResolvPath(id),
++			Destination: resolvConfPath,
++			Type:        "bind",
++			Options:     []string{"rbind", "ro"},
++		}}))
++	}
++	for pKey, pValue := range util.GetPassthroughAnnotations(config.Annotations, runtimePodAnnotations) {
++		specOpts = append(specOpts, customopts.WithAnnotation(pKey, pValue))
++	}
++	specOpts = append(specOpts,
++		oci.WithAnnotations(annotations.DefaultCRIAnnotations(id, "", c.getSandboxImageName(), config, true)))
++	return c.runtimeSpec(id, specOpts...)
+ }
+ 
+ // sandboxContainerSpecOpts generates OCI spec options for
+@@ -40,6 +75,18 @@ func (c *Controller) sandboxContainerSpecOpts(config *runtime.PodSandboxConfig,
+ // setupSandboxFiles sets up necessary sandbox files including /dev/shm, /etc/hosts,
+ // /etc/resolv.conf and /etc/hostname.
+ func (c *Controller) setupSandboxFiles(id string, config *runtime.PodSandboxConfig) error {
++	// Only the pod's resolv.conf: /dev/shm, /etc/hosts and /etc/hostname are
++	// the runtime's, in its VM.
++	if dnsConfig := config.GetDnsConfig(); dnsConfig != nil {
++		resolvContent, err := parseDNSOptions(dnsConfig.Servers, dnsConfig.Searches, dnsConfig.Options)
++		if err != nil {
++			return fmt.Errorf("failed to parse sandbox DNSConfig %+v: %w", dnsConfig, err)
++		}
++		resolvPath := c.getResolvPath(id)
++		if err := c.os.WriteFile(resolvPath, []byte(resolvContent), 0644); err != nil {
++			return fmt.Errorf("failed to write resolv content to %q: %w", resolvPath, err)
++		}
++	}
+ 	return nil
+ }
+ 
+diff --git a/internal/cri/server/podsandbox/sandbox_run_other_test.go b/internal/cri/server/podsandbox/sandbox_run_other_test.go
+index 772b9b8..e1c09ae 100644
+--- a/internal/cri/server/podsandbox/sandbox_run_other_test.go
++++ b/internal/cri/server/podsandbox/sandbox_run_other_test.go
+@@ -19,8 +19,12 @@
+ package podsandbox
+ 
+ import (
++	"path/filepath"
+ 	"testing"
+ 
++	"github.com/stretchr/testify/assert"
++
++	"github.com/containerd/containerd/v2/internal/cri/annotations"
+ 	criconfig "github.com/containerd/containerd/v2/internal/cri/config"
+ 	imagespec "github.com/opencontainers/image-spec/specs-go/v1"
+ 	runtimespec "github.com/opencontainers/runtime-spec/specs-go"
+@@ -28,9 +32,38 @@ import (
+ )
+ 
+ func getRunPodSandboxTestData(_ criconfig.Config) (*runtime.PodSandboxConfig, *imagespec.ImageConfig, func(*testing.T, string, *runtimespec.Spec)) {
+-	config := &runtime.PodSandboxConfig{}
+-	imageConfig := &imagespec.ImageConfig{}
++	config := &runtime.PodSandboxConfig{
++		Metadata: &runtime.PodSandboxMetadata{
++			Name:      "test-name",
++			Uid:       "test-uid",
++			Namespace: "test-ns",
++			Attempt:   1,
++		},
++		Hostname:    "test-hostname",
++		Annotations: map[string]string{"c": "d"},
++		DnsConfig:   &runtime.DNSConfig{Servers: []string{"10.10.10.10"}},
++	}
++	imageConfig := &imagespec.ImageConfig{
++		Env:        []string{"a=b", "c=d"},
++		Entrypoint: []string{"/pause"},
++		Cmd:        []string{"forever"},
++		WorkingDir: "/workspace",
++	}
+ 	specCheck := func(t *testing.T, id string, spec *runtimespec.Spec) {
++		assert.Equal(t, "test-hostname", spec.Hostname)
++		assert.Contains(t, spec.Process.Env, "a=b")
++		assert.Contains(t, spec.Process.Env, "c=d")
++		assert.Equal(t, []string{"/pause", "forever"}, spec.Process.Args)
++		assert.Equal(t, "/workspace", spec.Process.Cwd)
++		assert.Contains(t, spec.Mounts, runtimespec.Mount{
++			Source:      filepath.Join(testRootDir, "sandboxes", id, "resolv.conf"),
++			Destination: "/etc/resolv.conf",
++			Type:        "bind",
++			Options:     []string{"rbind", "ro"},
++		})
++		assert.Equal(t, id, spec.Annotations[annotations.SandboxID])
++		assert.Equal(t, annotations.ContainerTypeSandbox, spec.Annotations[annotations.ContainerType])
++		assert.Equal(t, "test-name", spec.Annotations[annotations.SandboxName])
+ 	}
+ 	return config, imageConfig, specCheck
+ }
+diff --git a/internal/cri/server/podsandbox/sandbox_run_test.go b/internal/cri/server/podsandbox/sandbox_run_test.go
+index 99b1903..9b09021 100644
+--- a/internal/cri/server/podsandbox/sandbox_run_test.go
++++ b/internal/cri/server/podsandbox/sandbox_run_test.go
+@@ -17,7 +17,6 @@
+ package podsandbox
+ 
+ import (
+-	goruntime "runtime"
+ 	"testing"
+ 
+ 	"github.com/containerd/typeurl/v2"
+@@ -36,12 +35,6 @@ func TestEmpty(t *testing.T) {
+ }
+ 
+ func TestSandboxContainerSpec(t *testing.T) {
+-	switch goruntime.GOOS {
+-	case "darwin":
+-		t.Skip("not implemented on Darwin")
+-	case "freebsd":
+-		t.Skip("not implemented on FreeBSD")
+-	}
+ 	testID := "test-id"
+ 	nsPath := "test-cni"
+ 	for _, test := range []struct {
