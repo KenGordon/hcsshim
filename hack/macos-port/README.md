@@ -1,6 +1,6 @@
 # hack/macos-port
 
-Work towards running hcsshim's LCOW stack on macOS with Virtualization.framework. See [PLAN.md](PLAN.md) for the plan and status, and [APPLE-ASKS.md](APPLE-ASKS.md) for what we need from Apple.
+Work towards running hcsshim's LCOW stack on macOS with Virtualization.framework. Start with [ExecutiveSummary.md](ExecutiveSummary.md). See [PLAN.md](PLAN.md) for the plan and status, and [APPLE-ASKS.md](APPLE-ASKS.md) for what we need from Apple.
 
 Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`brew install container && container system start`). Outputs go to `out/macos-port/` (ignored by Git).
 
