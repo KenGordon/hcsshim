@@ -8,6 +8,8 @@ Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`b
 |---|---|
 | `build-guest.sh` | Builds the guest `initrd.img` / `rootfs.tar.gz` / `delta.tar.gz`. Go is cross-compiled natively (tags `rego virtioguest`); C `init`/`vsockexec` and the Azure Linux 3.0 aarch64 base are built in an Azure Linux `container`, using the repository `Makefile`. |
 | `build-kernel.sh` | Builds the arm64 guest kernel `Image` (Azure Linux 6.6 source, VZ device model built in) in an Azure Linux `container`. |
+| `containerd.sh` | Builds containerd v2.4.4 for darwin from a pinned commit, fetches crictl/critest, and runs a private containerd as the user (`fetch`, `start`, `stop`, `status`, `pull`, `ctr`, `crictl`, `critest`). |
+| `stub-shim.sh`, `cri/` | MAC0 stub runtime handler and pod configs. |
 | `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |
 
 ## Disk scheme end to end

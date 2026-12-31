@@ -90,10 +90,12 @@ Today these are tangled: build tags mix host OS and VMM, and the guest tag is na
 
    None of this has to keep working on Hyper-V.
 3. **Kernel arguments assume Hyper-V.** `builder/vm/lcow` adds `initcall_blacklist=virtio_vsock_init` and `pci=off`. VZ's virtio devices are PCI and vsock is virtio, so the macOS UVM gets its own argument set without both. GCS time sync needs the Hyper-V PTP clock, so the macOS GCS build drops time sync, which also matches what the OpenVMM workaround does (`openvmm-gaps.md` item 4). The VM's clock comes from VZ's RTC.
-4. **CRI on darwin compiles but has no networking.** In containerd 2.4.4:
-   - `netns.NewNetNS` returns "not implemented on unix", so any **non-host-network pod fails** in `RunPodSandbox`;
-   - `setupSandboxFiles` is a no-op (GCS already writes hosts, hostname and resolv.conf);
-   - containerd 2.2+ supports pulls on darwin (erofs snapshotter).
+4. **CRI on darwin compiles but has no networking, and pulls only darwin images.** In containerd 2.4.4 (verified in MAC0):
+   - `hostNetwork()` returns true for **every** pod on darwin ("No CNI on Darwin yet"). No netns is created and no CNI runs, so every pod reaches the shim as if it were host-network, and CRI reports no pod IP. The shim must own pod networking (D-M3 (a)).
+   - CRI image pulls always use the host platform (`platforms.DefaultSpec()`, darwin), in both the transfer-service and the local pull path. `runtime_platforms` maps a handler only to a snapshotter; its platform field is ignored. Linux images are therefore pulled with `ctr --platform linux/arm64` (`containerd.sh pull`), and CRI then uses the local image.
+   - The darwin defaults expect an erofs snapshotter and differ (`mkfs.erofs`). The private config sets native/walking until the lcow snapshotter is deployed.
+   - Sockets must be owned by the user (`[grpc]`/`[ttrpc]` `uid`/`gid`), or containerd fails to `chown` them.
+   - `setupSandboxFiles` is a no-op (GCS already writes hosts, hostname and resolv.conf).
 
    crictl and critest ship darwin/arm64 binaries.
 5. **Prior art on macOS:**
@@ -214,7 +216,14 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
   - `build-guest.sh`: Go cross-compiled natively with tags `rego virtioguest`. Static C `init`/`vsockexec`, the Azure Linux 3.0 aarch64 base (`tdnf --installroot`, same package list as Linux) and `initrd.img`/`rootfs.tar.gz` built in an Azure Linux 3.0 arm64 `container`, using the repository `Makefile` out of tree. About 3 minutes the first time.
   - `build-kernel.sh`: the Azure Linux 6.6.165.2 source, starting from the packaged arm64 config, with the VZ device model, dm-verity, dm-crypt and dm-integrity, and `binfmt_misc` built in. It outputs the uncompressed `Image` that VZ needs. About 5 minutes. It boots under VZ, as the end-to-end test shows. It still carries the packaged config's Hyper-V drivers, which are harmless and will be trimmed with the config fragment.
 
-Not yet done: MAC0's containerd and crictl, the MAC1 boot exit test (it needs uvmtester `macos-vz` or `vzvmm`), `vzvmm`, and the shim and snapshotter on darwin. The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (MAC2/MAC7). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC0 (done).**
+  - `containerd.sh` builds containerd v2.4.4 for darwin/arm64 from the pinned commit (`go build`, no cgo) and fetches crictl and critest 1.38.0 for darwin/arm64 (sha256-pinned in `common.sh`). It runs containerd as the user under `~/hcsshim-macos-port/ctrd`.
+  - `crictl version`/`info` work against it.
+  - With a stub runtime handler (`stub-shim.sh`), `crictl runp` reaches the shim for host-network pods, and also for normal pods (fact 4).
+  - Linux images are pulled with `containerd.sh pull`.
+  - Swift 6.4 (Xcode) and `codesign` are available for `vzvmm`.
+
+Not yet done: the MAC1 boot exit test (it needs uvmtester `macos-vz` or `vzvmm`), `vzvmm`, and the shim and snapshotter on darwin. The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (MAC2/MAC7). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 
@@ -227,7 +236,7 @@ Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5
 - Apple's `container` CLI for the guest build (D-M7). Done: `brew install container` (1.8.0, no admin prompt), then `container system start`.
 - **Exit:**
   - `crictl info` works;
-  - a **host-network** pod with a stub handler reaches the shim, and a normal pod fails with the expected netns error (fact 4);
+  - a **host-network** pod with a stub handler reaches the shim. A normal pod also reaches it, because darwin CRI treats every pod as host-network (fact 4);
   - `container run --rm mcr.microsoft.com/azurelinux/base/core:3.0 uname -m` prints `aarch64`.
 
 ### MAC1 — macOS guest artefacts (arm64), built locally
@@ -308,7 +317,9 @@ Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5
 - **Exit:** results are recorded, and every failure is classified as inherent, also present on Linux/Windows, or a macOS gap.
 
 ### MAC10 — Upstream asks
-- **containerd:** let a VM runtime own pod networking on darwin, either a sandboxer-reported pod IP or a no-netns mode, instead of the `NewNetNS` failure.
+- **containerd:**
+  - honour the platform in `runtime_platforms` for CRI pulls, so a VM runtime on darwin can pull `linux/arm64` images through CRI. It is a small change in `internal/cri/server/images/image_pull.go`, with an obvious need.
+  - let a VM runtime report the pod IP on darwin (a sandboxer-reported IP), since darwin CRI treats every pod as host-network.
 - **hcsshim:** the macOS GCS build tag and its virtio discovery code, and the darwin build of the shim.
 - **uvmtester:** forwarding several ports, and virtio-fs directory shares (for MAC1/MAC2 bring-up of the disk scheme without `vzvmm`).
 - **Apple (Virtualization.framework, Containerization/`container`):** see [APPLE-ASKS.md](APPLE-ASKS.md). Only two genuinely need Apple: **block-device hot-plug** (the virtio-fs and loop workaround is nasty) and a **confidential VM mode** (there is no workaround). Everything else is nice to have. A paravirtual clock and entitlement-free isolated networking have only tolerable workarounds, so they head that list; the rest, such as the Swift helper and vsock relaying, have good ones.
@@ -319,7 +330,7 @@ Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5
 |---|---|---|---|
 | D-M1 | How the shim drives VZ | **Decided: a separate helper process, `vzvmm`, written in Swift**, mirroring OpenVMM on Linux. The shim stays cgo-free and unsigned; only the helper carries the virtualization entitlement; VMM failures are isolated in their own process. Seeded from uvmtester's `macos-vz`. Rejected: VZ in the shim through `Code-Hex/vz/v4` (needs cgo and a signed shim), and a Go helper on vz v4 (still cgo). | Decided |
 | D-M2 | Getting layers and scratch into a running UVM without block hot-plug | **Decided: files on virtio-fs as virtual SCSI disks** ([disk scheme](#disk-scheme-virtio-fs-files-as-virtual-scsi-disks)). Hot-add and remove are hard links in read-only and read-write shares, addressed by (controller, LUN), and the guest attaches loop devices. The host SCSI controller, the messages and the guest verity and policy path are unchanged; only device lookup and unplug differ in the macOS GCS build. Rejected: a virtio-blk pool on NBD, USB mass-storage hot-plug, erofs over virtio-fs. | Decided |
-| D-M3 | Pod networking without netns/CNI on darwin | (a) **Proposed first:** host-network pods only, with the shim attaching and configuring the UVM NIC itself. Works with unmodified containerd, but CRI reports no pod IP and the pod network config is ignored. (b) An upstream containerd change for darwin so the sandbox (shim) owns networking and reports the pod IP. | MAC7 / MAC10 |
+| D-M3 | Pod networking without netns/CNI on darwin | (a) **Proposed first:** the shim attaches and configures the UVM NIC itself. Darwin CRI already treats every pod as host-network (fact 4), so this works with unmodified containerd, but CRI reports no pod IP. (b) An upstream containerd change for darwin so the sandbox (shim) owns networking and reports the pod IP. | MAC7 / MAC10 |
 | D-M4 | Shim identity and build tags | **Proposed:** the same binary, with shared files tagged `… \|\| darwin`, extending D5. | MAC5 |
 | D-M5 | Layer format | **Decided:** the ext4 `layer.vhd` format (D6), for alignment with Windows and Linux; it is what the disk scheme loop-mounts. | Decided |
 | D-M6 | amd64 images | **Proposed: arm64 only at first.** Rosetta for Linux (`VZLinuxRosettaDirectoryShare`) could later run amd64 images in the arm64 UVM. | After MAC9 |

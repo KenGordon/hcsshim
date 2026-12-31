@@ -1,0 +1,4 @@
+{"metadata":{"name":"mac-host","namespace":"default","uid":"mac-host-uid","attempt":1},
+ "hostname":"mac-host",
+ "linux":{"security_context":{"namespace_options":{"network":2}}},
+ "log_directory":"/tmp/lcow-pod-logs"}

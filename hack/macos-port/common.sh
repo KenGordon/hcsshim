@@ -61,3 +61,13 @@ mp_builder() {
 mp_stamp() {
     echo "$(date -u +%Y%m%dT%H%M%SZ)-$(git -C "$MP_ROOT" rev-parse --short HEAD)"
 }
+
+# Private containerd (containerd.sh). Built from source for darwin/arm64 at a
+# pinned commit: upstream ships no darwin binaries. Runs as the user.
+MP_STATE=${MP_STATE:-$HOME/hcsshim-macos-port}
+MP_CONTAINERD_VERSION=2.4.4
+MP_CONTAINERD_COMMIT=575b6ec1f834632945ce544c157809932e75af95
+# cri-tools darwin/arm64 release archives.
+MP_CRITOOLS_VERSION=1.38.0
+MP_CRICTL_SHA256=f334f95e83bbdb5d364ae63037f5061d1a69d397393436a16bc83fe341505652
+MP_CRITEST_SHA256=0c710c0e742a5873efa5683cacf575b07e8946f99db952314973d604d9be713d
