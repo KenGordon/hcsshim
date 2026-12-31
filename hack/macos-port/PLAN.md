@@ -285,7 +285,9 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
   - **Fix (Linux port too):** a shim whose implicit-sandbox VM failed to be created ignored containerd's `Shutdown` and stayed running, because the implicit sandbox was only recorded after `CreateVM` succeeded. It is now recorded before.
   - **Exit met.** `cri-smoke.sh 10` runs a pod, starts busybox in it (`hello from lcow` in `crictl logs`, `crictl exec … uname -r`), stops and removes the pod, and checks that no shim, OpenVMM process, VM state directory or shim socket is left: 10 iterations in 37 s. SIGKILLing the shim of a running pod leaves no OpenVMM, and `stopp`/`rmp` then leave nothing. A forced VM-create failure leaves no shim.
 
-Not yet done: the Ubuntu image (MAC5), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC5 (done): image layers.** The lcow snapshotter (MAC4) unpacks unmodified `linux/arm64` images into `layer.vhd` files on APFS with pure-Go `tar2ext4`. `mcr.microsoft.com/mirror/docker/library/ubuntu:resolute` (39 MB compressed, pulled with `containerd.sh pull <ref> lcow` in 7 s) runs in a pod: `/etc/os-release` reports Ubuntu 26.04.1 LTS, `uname -m` reports `aarch64`, and the root filesystem is writable. The 20 GB `sandbox.vhd` scratch files are sparse (2.5 MB used). Removing the pod and then the image removes their snapshots. Busybox runs the same way (`cri-smoke.sh`).
+
+Not yet done: pod networking (MAC6), bind mounts (MAC7), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 
