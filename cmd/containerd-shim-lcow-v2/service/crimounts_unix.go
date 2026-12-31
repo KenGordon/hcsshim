@@ -5,6 +5,7 @@ package service
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/Microsoft/hcsshim/internal/controller/network"
 	"github.com/Microsoft/hcsshim/internal/oci"
-	"github.com/Microsoft/hcsshim/pkg/annotations"
 	"github.com/Microsoft/hcsshim/pkg/securitypolicy"
 )
 
@@ -76,6 +76,9 @@ func prepareCRISpec(ctx context.Context, spec *specs.Spec) context.Context {
 	return ctx
 }
 
+// criSandboxName is the annotation in which CRI passes the pod's name.
+const criSandboxName = "io.kubernetes.cri.sandbox-name"
+
 // pauseCommand is the pause image's entrypoint (registry.k8s.io/pause).
 var pauseCommand = []string{"/pause"}
 
@@ -84,9 +87,7 @@ var pauseCommand = []string{"/pause"}
 // on macOS builds the sandbox spec for darwin whatever the runtime handler:
 // no Linux section, no process arguments (it does not read the pause image's
 // entrypoint), the handler's base_runtime_spec is not applied to it, and the
-// pod's annotations are not passed through. Such a pod has no network
-// namespace either, so the sandbox is marked to skip pod networking, which
-// GCS otherwise requires a namespace for.
+// pod's annotations are not passed through.
 // Ordinary containers get the base spec, which deploy-shim.sh makes a Linux
 // one, so only the sandbox needs this.
 func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
@@ -127,6 +128,11 @@ func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
 	if spec.Root == nil {
 		spec.Root = &specs.Root{Path: "rootfs"}
 	}
+	// The pod's hostname is not passed either; Kubernetes' default is the pod
+	// name.
+	if spec.Hostname == "" {
+		spec.Hostname = spec.Annotations[criSandboxName]
+	}
 	if len(spec.Mounts) == 0 {
 		// The policy defaults list /sys/fs/cgroup as both cgroup and cgroup2,
 		// to match either; a spec has only CRI's "cgroup" mount, which runc
@@ -137,11 +143,33 @@ func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
 			}
 		}
 	}
-	if spec.Annotations == nil {
-		spec.Annotations = map[string]string{}
+}
+
+// joinSandboxNamespaces puts a workload container in its pod's network, IPC
+// and UTS namespaces in the guest, those of the sandbox (pause) container's
+// init process, sandboxPid, as CRI does on a Linux host. containerd's CRI on
+// macOS builds container specs for darwin, which name no namespace paths.
+// Namespaces that already have a path are left alone.
+func joinSandboxNamespaces(ctx context.Context, spec *specs.Spec, sandboxPid int) {
+	if spec.Linux == nil || sandboxPid <= 0 {
+		return
 	}
-	if _, ok := spec.Annotations[annotations.SkipPodNetworking]; !ok {
-		spec.Annotations[annotations.SkipPodNetworking] = "true"
+	for i, ns := range spec.Linux.Namespaces {
+		var name string
+		switch ns.Type {
+		case specs.NetworkNamespace:
+			name = "net"
+		case specs.IPCNamespace:
+			name = "ipc"
+		case specs.UTSNamespace:
+			name = "uts"
+		default:
+			continue
+		}
+		if ns.Path == "" {
+			spec.Linux.Namespaces[i].Path = fmt.Sprintf("/proc/%d/ns/%s", sandboxPid, name)
+			log.G(ctx).WithField("namespace", spec.Linux.Namespaces[i].Path).Debug("joining the sandbox's namespace")
+		}
 	}
 }
 

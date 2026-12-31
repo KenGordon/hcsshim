@@ -30,6 +30,10 @@ Azure Linux 3.0 L1). Each lists the workaround the port uses today.
    on Linux hosts the shim defaults `DisableLCOWTimeSyncService` to true
    (the annotation still overrides it); `gcsprobe` boots pass
    `-disable-time-sync`. Ask: offer the time sync IC from the VM service.
+   **Fix (proposed upstream):** `openvmm-patches/0002-…` adds the timesync IC
+   beside the shutdown IC, as the CLI does. It matters most on aarch64
+   (macOS port), where there is no RTC and the guest otherwise starts at the
+   epoch, which breaks TLS and `apt`. The shim's default above is unchanged.
 5. **`virt_mshv: dropping sint message … ObjectInUse` warnings** during VMBus
    channel offers on MSHV. Channels work. Cause unknown.
 6. **The VM service ignores `SCSIDisk.type` and picks the disk format from
@@ -50,3 +54,12 @@ Azure Linux 3.0 L1). Each lists the workaround the port uses today.
    fd passed by name over the resource-passing protocol), but `REMOVE` goes
    to the consomme path and fails. The shim leaves pod NICs in place; they go
    away with the VM. Ask: hot-remove for VMBus NICs.
+9. **Consomme NICs can only be added at VM creation** (macOS port).
+   `ModifyResource` rejects adding one. The macOS port adds a Consomme NIC to
+   every VM at creation and configures it in the guest when the pod's network
+   is set up. Ask: none needed while one VM serves one pod.
+10. **Consomme drops every ICMP reply on macOS.** macOS delivers the IP
+    header on an ICMP socket with `ip_len`/`ip_off` in host byte order and
+    `ip_len` excluding the header; Consomme forwarded it unchanged, so the
+    guest saw a malformed packet. **Fix (proposed upstream):**
+    `hack/macos-port/openvmm-patches/0001-…` restores the header on macOS.

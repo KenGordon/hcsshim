@@ -62,6 +62,10 @@ mp_stamp() {
     echo "$(date -u +%Y%m%dT%H%M%SZ)-$(git -C "$MP_ROOT" rev-parse --short HEAD)"
 }
 
+# OpenVMM (build-openvmm.sh): the Linux port's pinned upstream commit
+# (LP_OPENVMM_COMMIT in hack/linux-port/common.sh), plus its patches and ours.
+MP_OPENVMM_COMMIT=ea38b80128a452a59406815d2c9ae8f880e263b8
+
 # Private containerd (containerd.sh). Built from source for darwin/arm64 at a
 # pinned commit: upstream ships no darwin binaries. Runs as the user.
 MP_STATE=${MP_STATE:-$HOME/hcsshim-macos-port}

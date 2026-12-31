@@ -55,6 +55,10 @@ type UtilityVM struct {
 	stoppedTime time.Time
 	// plan9 serves the VM's Plan9 shares; started by the first AddPlan9.
 	plan9 *plan9server.Server
+	// consomme is the VM's Consomme NIC, added at creation on hosts where
+	// pods have no network namespace to carry into the VM (macOS); nil
+	// elsewhere.
+	consomme *openvmm.ConsommeNIC
 }
 
 // Create starts an OpenVMM process for the VM and creates the VM, paused,
@@ -82,10 +86,14 @@ func Create(ctx context.Context, id string, config *hcsschema.ComputeSystem) (_ 
 	if req.LogId == "" {
 		req.LogId = id
 	}
+	consomme, err := createTimeNIC(req)
+	if err != nil {
+		return nil, err
+	}
 	if err := vm.Create(ctx, req); err != nil {
 		return nil, fmt.Errorf("failed to create compute system: %w", err)
 	}
-	uvm := &UtilityVM{id: id, vmID: vmID, vm: vm, stateDir: stateDir}
+	uvm := &UtilityVM{id: id, vmID: vmID, vm: vm, stateDir: stateDir, consomme: consomme}
 	log.G(ctx).WithFields(logrus.Fields{
 		logfields.UVMID: id,
 		"runtime-id":    vmID.String(),

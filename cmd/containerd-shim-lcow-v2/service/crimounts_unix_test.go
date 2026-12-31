@@ -50,8 +50,13 @@ func TestPrepareCRISpec_Sandbox(t *testing.T) {
 		Linux:  &specs.Linux{Namespaces: []specs.LinuxNamespace{{Type: specs.NetworkNamespace, Path: "/var/run/netns/cni-1"}}},
 		Mounts: []specs.Mount{{Destination: "/etc/resolv.conf", Type: "bind", Source: resolv}},
 	}
+	// The netns path on Linux; on macOS a name for the sandbox's network.
+	netNS, err := podNetworkNamespace(spec)
+	if err != nil || netNS == "" {
+		t.Fatalf("podNetworkNamespace = %q, %v", netNS, err)
+	}
 	ctx := prepareCRISpec(context.Background(), spec)
-	if got, want := spec.Windows.Network.NetworkNamespace, network.GuestNamespaceID("/var/run/netns/cni-1"); got != want {
+	if got, want := spec.Windows.Network.NetworkNamespace, network.GuestNamespaceID(netNS); got != want {
 		t.Errorf("NetworkNamespace = %q, want %q", got, want)
 	}
 	if p := spec.Linux.Namespaces[0].Path; p != "" {
@@ -69,8 +74,11 @@ func TestPrepareCRISpec_Sandbox(t *testing.T) {
 
 func TestCompleteSandboxSpec(t *testing.T) {
 	// As containerd's CRI on macOS builds it: annotations only.
-	spec := &specs.Spec{Annotations: map[string]string{"io.kubernetes.cri.container-type": "sandbox"}}
+	spec := &specs.Spec{Annotations: map[string]string{"io.kubernetes.cri.container-type": "sandbox", criSandboxName: "web"}}
 	completeSandboxSpec(context.Background(), spec)
+	if spec.Hostname != "web" {
+		t.Errorf("hostname %q, want the pod name", spec.Hostname)
+	}
 	if spec.Linux == nil {
 		t.Fatal("no Linux section")
 	}
@@ -92,9 +100,6 @@ func TestCompleteSandboxSpec(t *testing.T) {
 	}
 	if cgroupMounts != 1 {
 		t.Errorf("%d mounts at /sys/fs/cgroup, want 1", cgroupMounts)
-	}
-	if spec.Annotations[annotations.SkipPodNetworking] != "true" {
-		t.Error("pod networking not skipped")
 	}
 
 	// A spec with a Linux section, as from CRI on Linux, is left alone.

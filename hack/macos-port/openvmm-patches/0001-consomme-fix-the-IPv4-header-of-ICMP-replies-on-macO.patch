@@ -1,0 +1,51 @@
+From 3939bfcdedcf427e33b8805bda542f6cd8d0de9c Mon Sep 17 00:00:00 2001
+From: Ken Gordon <Ken.Gordon@microsoft.com>
+Date: Thu, 31 Dec 2026 21:08:41 +0000
+Subject: [PATCH] consomme: fix the IPv4 header of ICMP replies on macOS
+
+macOS, like other BSDs, delivers the IP header on an ICMP socket with
+ip_len and ip_off in host byte order and ip_len excluding the header, and
+consomme forwarded it unchanged, so the guest dropped every ICMP reply
+from outside as malformed.
+---
+ .../net/net_consomme/consomme/src/icmp.rs       | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/vm/devices/net/net_consomme/consomme/src/icmp.rs b/vm/devices/net/net_consomme/consomme/src/icmp.rs
+index 9a95e560a..fe7a5ae1a 100644
+--- a/vm/devices/net/net_consomme/consomme/src/icmp.rs
++++ b/vm/devices/net/net_consomme/consomme/src/icmp.rs
+@@ -129,6 +129,8 @@ fn poll_conn(
+ 
+                     // What is received is a raw IPV4 packet. Add the Ethernet frame and
+                     // set the destination address in the IP header.
++                    #[cfg(target_os = "macos")]
++                    bsd_ip_header_to_network_order(&mut eth.payload_mut()[..n]);
+                     eth.set_ethertype(EthernetProtocol::Ipv4);
+                     eth.set_src_addr(state.params.gateway_mac);
+                     eth.set_dst_addr(self.guest_mac);
+@@ -169,6 +171,21 @@ fn send_to(&mut self, dest: Ipv4Addr, buffer: &[u8], hop_limit: u8) -> std::io::
+     }
+ }
+ 
++/// Restores the IPv4 header of a packet received on a macOS ICMP socket to
++/// wire format. Like other BSDs, macOS delivers the header with `ip_len` and
++/// `ip_off` in host byte order and `ip_len` excluding the header, so the
++/// guest would drop the packet as malformed.
++#[cfg(target_os = "macos")]
++fn bsd_ip_header_to_network_order(packet: &mut [u8]) {
++    if packet.len() < IPV4_HEADER_LEN {
++        return;
++    }
++    let total_len = u16::try_from(packet.len()).unwrap_or(u16::MAX);
++    packet[2..4].copy_from_slice(&total_len.to_be_bytes());
++    let frag = u16::from_ne_bytes([packet[6], packet[7]]);
++    packet[6..8].copy_from_slice(&frag.to_be_bytes());
++}
++
+ impl<T: Client> Access<'_, T> {
+     pub(crate) fn refresh_icmp_driver(&mut self) {
+         self.inner.icmp.connections.retain(|guest_addr, conn| {
+-- 
+2.54.0 (Apple Git-157)
+

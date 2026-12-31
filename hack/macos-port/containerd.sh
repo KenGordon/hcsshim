@@ -138,7 +138,7 @@ ctr)
     exec "$bin/ctr" -a "$sock" "$@"
     ;;
 crictl)
-    exec "$bin/crictl" --config /dev/null --runtime-endpoint "unix://$sock" --image-endpoint "unix://$sock" "$@"
+    exec "$bin/crictl" --config /dev/null --timeout 60s --runtime-endpoint "unix://$sock" --image-endpoint "unix://$sock" "$@"
     ;;
 critest)
     exec "$bin/critest" --runtime-endpoint "unix://$sock" --image-endpoint "unix://$sock" "$@"

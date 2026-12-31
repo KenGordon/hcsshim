@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# CRI smoke test of the "lcow" runtime handler on macOS (MAC4): run a pod,
-# create and start a busybox container in it, check its log and exec, then
-# stop and remove the pod and check that no shim, OpenVMM process, VM state
+# CRI smoke test of the "lcow" runtime handler on macOS (MAC4, MAC6): run a
+# pod, create and start a busybox container in it, check its log, exec and
+# network (name resolution and ping through Consomme), then stop and remove
+# the pod and check that no shim, OpenVMM process, VM state
 # directory or shim socket is left behind.
 #
 # Usage: cri-smoke.sh [iterations]   (default 1)
@@ -35,6 +36,17 @@ leftovers() {
     return $n
 }
 
+# Remove every pod (left by an earlier, failed run, or by this one on exit).
+remove_pods() {
+    local p
+    for p in $(cri pods -q); do
+        cri stopp "$p" >/dev/null || true
+        cri rmp "$p" >/dev/null || true
+    done
+}
+remove_pods
+trap remove_pods EXIT
+
 iterations=${1:-1}
 start=$SECONDS
 for ((i = 1; i <= iterations; i++)); do
@@ -48,10 +60,12 @@ for ((i = 1; i <= iterations; i++)); do
     done
     [[ $out == *"hello from lcow"* ]] || { echo "iteration $i: no output from container: $out" >&2; exit 1; }
     kernel=$(cri exec "$ctr" uname -r)
+    cri exec "$ctr" sh -c 'nslookup -type=a www.microsoft.com >/dev/null && ping -c 1 -W 5 www.microsoft.com >/dev/null' ||
+        { echo "iteration $i: no network in the pod" >&2; exit 1; }
     cri stopp "$pod" >/dev/null
     cri rmp "$pod" >/dev/null
     sleep 1
     leftovers || { echo "iteration $i: teardown left state behind" >&2; exit 1; }
-    echo "iteration $i: ok (guest kernel $kernel)"
+    echo "iteration $i: ok (guest kernel $kernel, network up)"
 done
 echo "$iterations iteration(s) in $((SECONDS - start)) s"

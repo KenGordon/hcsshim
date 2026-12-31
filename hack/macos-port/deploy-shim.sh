@@ -5,8 +5,7 @@
 # hack/linux-port/deploy-shim.sh.
 #
 # Usage: deploy-shim.sh
-#   MP_OPENVMM   OpenVMM binary (default: $MP_OPENVMM_SRC/target/release/openvmm,
-#                MP_OPENVMM_SRC defaulting to ../../ext/openvmm from the repo)
+#   MP_OPENVMM   OpenVMM binary (default: build-openvmm.sh's, $MP_STATE/openvmm-src/target/release/openvmm)
 #   MP_GUEST     standard guest build dir (default: newest out/macos-port-hv/*-guest)
 #   MP_KERNEL    its kernel (default: newest out/macos-port-hv/*-kernel/Image)
 #
@@ -27,12 +26,12 @@
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 hvout=$MP_ROOT/out/macos-port-hv
-openvmm=${MP_OPENVMM:-${MP_OPENVMM_SRC:-$MP_ROOT/../../ext/openvmm}/target/release/openvmm}
+openvmm=${MP_OPENVMM:-$MP_STATE/openvmm-src/target/release/openvmm}
 guest=${MP_GUEST:-$(ls -d "$hvout"/*-guest | tail -1)}
 kernel=${MP_KERNEL:-$(ls "$hvout"/*-kernel/Image | tail -1)}
 d=$MP_STATE/shim
 base=$MP_STATE/ctrd
-[[ -x $openvmm ]] || { echo "error: $openvmm not found (cargo build --release -p openvmm)" >&2; exit 1; }
+[[ -x $openvmm ]] || { echo "error: $openvmm not found (build-openvmm.sh)" >&2; exit 1; }
 
 echo "==> building containerd-shim-lcow-v2 (darwin/arm64)"
 mkdir -p "$d/LinuxBootFiles" "$base/conf.d"

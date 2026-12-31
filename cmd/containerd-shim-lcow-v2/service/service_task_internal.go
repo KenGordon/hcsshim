@@ -181,6 +181,11 @@ func (s *Service) createInternal(ctx context.Context, request *task.CreateTaskRe
 		if !ok {
 			return nil, fmt.Errorf("pod controller for pod %s not found: %w", sid, errdefs.ErrNotFound)
 		}
+		if sandbox, err := podCtrl.GetContainer(sid); err == nil {
+			if init, err := sandbox.GetProcess(""); err == nil {
+				joinSandboxNamespaces(ctx, &spec, init.Pid())
+			}
+		}
 
 		// Create a container within the pod with the provided ID.
 		ctrCtrl, err = podCtrl.NewContainer(ctx, request.ID)
