@@ -31,7 +31,7 @@ hack/macos-port/containerd.sh pull docker.io/library/busybox:1.37 lcow
 hack/macos-port/cri-smoke.sh
 ```
 
-`containerd.sh crictl …` drives the same pod by hand (`runp -r lcow cri/pod.json`, `create <pod> cri/ctr-busybox.json cri/pod.json`, `start`, `logs`, `exec`, `stopp`, `rmp`); `cri/ctr-ubuntu.json` runs `ubuntu:resolute` (MAC5). CRI pulls use the darwin platform, so pull Linux images with `containerd.sh pull <ref> lcow` first.
+`containerd.sh crictl …` drives the same pod by hand (`runp -r lcow cri/pod.json`, `create <pod> cri/ctr-busybox.json cri/pod.json`, `start`, `logs`, `exec`, `stopp`, `rmp`); `cri/ctr-ubuntu.json` runs `ubuntu:resolute` (MAC5). `cri/ctr-hostbind.json` (MAC7) bind-mounts `/tmp/lcow-share` read-only, `/tmp/lcow-share/file.txt` and `/tmp/lcow-rw` writable; create them first (`mkdir -p /tmp/lcow-share /tmp/lcow-rw; echo hi > /tmp/lcow-share/file.txt`). CRI pulls use the darwin platform, so pull Linux images with `containerd.sh pull <ref> lcow` first.
 | `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |
 
 ## Disk scheme end to end

@@ -109,3 +109,17 @@ func TestCompleteSandboxSpec(t *testing.T) {
 		t.Errorf("spec with a Linux section changed: %+v", linux)
 	}
 }
+
+func TestCompleteBindMounts(t *testing.T) {
+	spec := &specs.Spec{Mounts: []specs.Mount{
+		{Destination: "/a", Type: "bind", Source: "/x", Options: []string{"ro"}},          // CRI on macOS
+		{Destination: "/b", Type: "bind", Source: "/y", Options: []string{"rbind", "rw"}}, // CRI on Linux
+	}}
+	completeBindMounts(spec)
+	if got, want := spec.Mounts[0].Options, []string{"rbind", "rprivate", "ro"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("options %v, want %v", got, want)
+	}
+	if got, want := spec.Mounts[1].Options, []string{"rbind", "rw"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("options %v, want %v", got, want)
+	}
+}

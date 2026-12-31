@@ -1,0 +1,6 @@
+{"metadata":{"name":"hostbind"},"image":{"image":"docker.io/library/busybox:1.37"},
+ "command":["/bin/sh","-c","ls /hostdata; cat /hostfile; echo written-by-container > /rw/out; touch /hostdata/new 2>/dev/null && echo ro-FAILED || echo ro-ok; sleep 3600"],
+ "log_path":"hostbind.log",
+ "mounts":[{"container_path":"/hostdata","host_path":"/tmp/lcow-share","readonly":true},
+           {"container_path":"/hostfile","host_path":"/tmp/lcow-share/file.txt","readonly":true},
+           {"container_path":"/rw","host_path":"/tmp/lcow-rw"}]}

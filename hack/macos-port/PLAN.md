@@ -298,7 +298,16 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
   - Environment notes: a host DNS proxy (here Global Secure Access) is seen by the guest exactly as by the host, because Consomme resolves through the host's libresolv. That includes its synthetic A records and its NXDOMAIN for AAAA. `crictl`'s default 2 s RPC timeout is too short for stopping a pod (about 3 s); `containerd.sh crictl` passes `--timeout 60s`.
   - Not done: CRI still reports no pod IP (MAC9 containerd ask), and there are no port forwards from the host (Consomme supports them; CRI `portforward` is a MAC8 item).
 
-Not yet done: bind mounts (MAC7), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC7 (done): host bind mounts over Plan9.**
+  - **Server.** The Linux server confines each share in a helper process with a mount namespace and `chroot`, which macOS lacks. On macOS (`plan9server/server_darwin.go`, `rootfs_darwin.go`) each share is served in the shim's process by a 9P2000.L file system built on Go's `os.Root`. `os.Root` keeps every operation inside the shared directory, through symlinks and `..` included, with no privileges or helper. The router and the guest side are unchanged; the router hands each attach to its share over an in-memory pipe. The served tree is a read-only root holding only the share, under its attach name, as on Linux. `AllowedFiles` (single-file mounts) exposes only those entries and fixes the share's top level. Read-only shares refuse every change with `EROFS`.
+  - **Host differences handled:** 9P2000.L carries Linux open flags (Linux `O_TRUNC` is macOS `O_CREAT`) and Linux errnos (macOS numbers differ above 34, e.g. `ENOTEMPTY`); both are translated. `StatFS` reports the host file system, so `df` works.
+  - **Guest kernel:** `kernel-hv.config` now builds in 9p and its fd transport (they were modules, and the initrd has none).
+  - **Shim:** darwin CRI marks bind mounts by type alone (`type: bind`, options `ro`/`rw`), so runc tried to mount a "bind" file system. `prepareCRISpec` adds `rbind,rprivate`, as Linux CRI has (`completeBindMounts`).
+  - **Tests:** the Linux server's tests are shared (`server_test.go`, `linux || darwin`) and pass on macOS without root. `TestShareConfinement` adds a relative-symlink escape, the `O_TRUNC` translation and the `ENOTEMPTY` mapping.
+  - **Exit met.** `cri/ctr-hostbind.json` lists the read-only directory, reads the single-file mount, writes `written-by-container` to the writable mount (the host sees it), and is refused a write to the read-only mount. Absolute and relative symlinks to a file outside the share are not followed out of it. Teardown, including SIGKILL of the shim, leaves no process, state directory or socket.
+  - Note: macOS privacy controls (TCC) still apply to the shim, which runs as the user. Sharing `~/Documents`, `~/Desktop` or removable volumes needs the terminal or containerd to be granted access.
+
+Not yet done: critest and the walkthrough (MAC8), and `vzvmm`'s VM service (VZ track V1). The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (VZ track V3). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 
@@ -358,7 +367,7 @@ Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5
 - **Exit:** the container resolves names, runs `apt update`, and `ping www.microsoft.com` works (the Linux demo's network checks; ICMP depends on Consomme).
 
 ### MAC7 — Host bind mounts
-- The Linux port's shim-side Plan9 server over hvsock, unchanged if it builds for darwin.
+- The Linux port's shim-side Plan9 server over hvsock, unchanged if it builds for darwin. (It did not: its confinement needs mount namespaces; see Status.)
 - **Exit:** `cri/ctr-hostbind.json` passes: read-only directory, single file and writable directory, with no access outside the share.
 
 ### MAC8 — Conformance and walkthrough

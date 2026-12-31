@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/containerd/log"
@@ -39,7 +40,8 @@ var devShmMount = specs.Mount{
 //   - the pod's DNS configuration, from the resolv.conf CRI generated for the
 //     sandbox, is returned in the context for the network controller;
 //   - CRI's host-file mounts are rewritten (rewriteCRIHostMounts);
-//   - a sandbox spec without a Linux section is completed (completeSandboxSpec).
+//   - a sandbox spec without a Linux section is completed (completeSandboxSpec);
+//   - bind mounts get the bind option runc needs (completeBindMounts).
 func prepareCRISpec(ctx context.Context, spec *specs.Spec) context.Context {
 	if ct, _, err := oci.GetSandboxTypeAndID(spec.Annotations); err == nil && ct == oci.KubernetesContainerTypeSandbox {
 		completeSandboxSpec(ctx, spec)
@@ -73,6 +75,7 @@ func prepareCRISpec(ctx context.Context, spec *specs.Spec) context.Context {
 		}
 	}
 	rewriteCRIHostMounts(ctx, spec)
+	completeBindMounts(spec)
 	return ctx
 }
 
@@ -142,6 +145,19 @@ func completeSandboxSpec(ctx context.Context, spec *specs.Spec) {
 				spec.Mounts = append(spec.Mounts, m)
 			}
 		}
+	}
+}
+
+// completeBindMounts adds "rbind", and "rprivate" as CRI does on Linux, to
+// bind mounts without a bind option. containerd's CRI on macOS marks a bind
+// mount by its type alone, with only "ro" or "rw", which runc would take for
+// a mount of a "bind" file system.
+func completeBindMounts(spec *specs.Spec) {
+	for i, m := range spec.Mounts {
+		if m.Type != "bind" || slices.Contains(m.Options, "bind") || slices.Contains(m.Options, "rbind") {
+			continue
+		}
+		spec.Mounts[i].Options = append([]string{"rbind", "rprivate"}, m.Options...)
 	}
 }
 
