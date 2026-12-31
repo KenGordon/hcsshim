@@ -1,0 +1,2 @@
+{"metadata":{"name":"pull","namespace":"default","uid":"pull-uid"},
+ "annotations":{"io.containerd.cri.runtime-handler":"lcow"}}

@@ -1,0 +1,2 @@
+{"metadata":{"name":"ubuntu"},"image":{"image":"mcr.microsoft.com/mirror/docker/library/ubuntu:resolute"},
+ "command":["/bin/sh","-c","echo hello from ubuntu in lcow; exec sleep infinity"],"log_path":"ubuntu.log"}

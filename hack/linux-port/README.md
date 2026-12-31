@@ -6,7 +6,7 @@ Scripts for the Linux-host (OpenVMM/MSHV) port. Run them on the development mach
 - `setup-host.sh` is the only script that changes the remote system (installs packages with `tdnf`). Everything else stays under `~/$LP_REMOTE_DIR` (default `~/hcsshim-linux-port`). The Azure Linux base is built there with `tdnf --installroot`, which needs `sudo` but doesn't touch the host's own packages.
 - Outputs are copied back to `out/linux-port/` (ignored by Git) with `SHA256SUMS` and `build-info.txt`.
 
-The port's milestones and status are in [PLAN.md](PLAN.md); the latest progress report is [STATUS.md](STATUS.md).
+The port's milestones and status are in [PLAN.md](PLAN.md); the latest progress report is [STATUS.md](STATUS.md). [ExecutiveSummary.md](ExecutiveSummary.md) explains the scheme with a captured end-to-end run.
 
 Tested against an Azure Linux 3 AMD64 MSHV L1 created by [uvmtester](https://github.com/KenGordon/uvmtester)'s `scripts/azure-linux-dev`.
 
@@ -129,7 +129,8 @@ The test configs:
 - `cri/pod.json` is a pod with its own network (CNI). `cri/ctr-net.json` prints its addresses, routes and resolv.conf, pings the bridge gateway and resolves a name.
 - `cri/pod-nonet.json` is a host-network pod with `io.microsoft.cri.skip-pod-networking`, so the guest gives it a namespace without NICs. GCS rejects host-network pods without it, as on Windows.
 - `cri/pod-host.json` is a host-network pod for `lcow-sb`.
-- `cri/ctr-busybox.json` is a plain container; `cri/ctr-user.json` runs as `run_as_username: nobody`, which the guest resolves.
+- `cri/ctr-busybox.json` is a plain container; `cri/ctr-user.json` runs as `run_as_username: nobody`, which the guest resolves. `cri/ctr-ubuntu.json` runs Ubuntu 26.04 (`demo-ubuntu.sh`).
+- `cri/pull-lcow.json` is a pod config for `crictl pull --pod-config`. Its `io.containerd.cri.runtime-handler: lcow` annotation makes containerd unpack the image with the `lcow` snapshotter at pull time rather than at container create.
 - `cri/ctr-hostbind.json` has host bind mounts of `/tmp/lcow-share` (read-only), `/tmp/lcow-share/file.txt` (a single file) and `/tmp/lcow-rw` (writable); create them on the host first. It needs the kernel from `build-kernel.sh`.
 
 ### Host bind mounts
@@ -150,6 +151,12 @@ The pod's DNS comes from the resolv.conf CRI writes for the pod; set `dns_config
 `containerd.sh critest [args]` runs cri-tools' `critest` on the host against the private containerd, for example `containerd.sh critest --runtime-handler=lcow`; omit the handler for a runc baseline. PLAN.md M5.7 lists the results and the expected failures.
 
 The shim and the snapshotter log to containerd's log and `ctrd/lcow/snapshotter.log`.
+
+### Walkthrough and UVM exec
+
+`demo-ubuntu.sh` runs an Ubuntu 26.04 container (`mcr.microsoft.com/mirror/docker/library/ubuntu:resolute`) in a networked pod. It pulls the image for the `lcow` handler (`cri/pull-lcow.json`), then inspects the pod and container through crictl, runs `apt` and `ping` in the container, and inspects the UVM. Finally it tears everything down and checks nothing is left. It saves the transcript to `out/linux-port/demo/<ts>/transcript.txt`.
+
+`uvmexec/` is the Linux-host counterpart of `shimdiag exec`, which is Windows-only. `uvmexec <shim socket or bundle dir> <command> [args...]` runs a command in the UVM through the shim's `DiagExecInHost`, relaying its output through FIFOs; there is no terminal or stdin. `demo-ubuntu.sh` builds it and stages it as `~/$LP_REMOTE_DIR/bin/uvmexec`.
 
 `build-initrd.sh` passes extra arguments to `make`, for example `build-initrd.sh DEV_BUILD=1`.
 
