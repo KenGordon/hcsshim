@@ -33,7 +33,7 @@ Only Apple can fix these, and the workaround is nasty or doesn't exist.
 | N7 | Virtio-fs tuning: cache mode, entry and attribute timeouts, DAX. | The guest polls for new disk files (as the SCSI rescan does), and the loop device uses direct I/O. Measured in MAC3. | Good |
 | N8 | A way to expose Containerization's VM layer to containerd (shim, sandboxer or VM service). | Our own shim and `vzvmm`. This matters strategically, since it would give a shared macOS VMM path for containerd, but nothing is blocked. | Good |
 | N9 | Nested virtualization on hosted macOS CI runners, or guidance for headless VZ in CI. | Self-hosted Apple-silicon runners for `vzvmm` and boot tests. Unit tests and builds run anywhere. | Good |
-| N10 | A host-chosen action on guest reset (stop instead of restart), like OpenVMM's `GuestPowerActions` or HCS. Today a Linux guest that panics with `panic=-1` reboots in place and the VM is never reported stopped (seen in MAC1). | A reset drops every guest vsock connection, so the host treats the loss of the GCS bridge as VM exit and tears the VM down (MAC4). | Good |
+| N10 | A host-chosen action on guest reset (stop instead of restart), like OpenVMM's `GuestPowerActions` or HCS. Today a Linux guest that panics with `panic=-1` reboots in place and the VM is never reported stopped (seen in MAC1). | A reset drops every guest vsock connection, so the host treats the loss of the GCS bridge as VM exit and tears the VM down (VZ track V2 in PLAN.md). | Good |
 
 ## Bugs and polish to report (issues, not asks)
 

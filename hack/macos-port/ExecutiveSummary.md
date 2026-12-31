@@ -11,7 +11,8 @@
 - **Status:** the foundations are done and proven on this Mac.
   - The guest disk scheme is implemented, unit tested, and demonstrated end to end. That includes dm-verity rejecting a layer the host tampered with.
   - The guest initrd, rootfs and kernel now build **entirely locally**, in Apple's `container` tool.
-  - The `vzvmm` helper, the shim and the snapshotter on darwin, and containerd/crictl on the Mac are next ([PLAN.md](PLAN.md), MAC0–MAC10).
+  - The `vzvmm` helper, the shim and the snapshotter on darwin, and containerd/crictl on the Mac are next ([PLAN.md](PLAN.md)).
+- **Update after `60b7c52` (direction change, D-M10):** OpenVMM's Hypervisor.framework backend was tested on this Mac and runs the **standard, unchanged guest**: VMBus SCSI hot-plug works, and a busybox container runs through the Linux port's VM service and gcsprobe (`hvf-probe.sh`). The plan is now **OpenVMM on Hypervisor.framework first**, reusing the Linux port's shim, VM backend and snapshotter, with VZ kept as a secondary backend (the VZ track in PLAN.md). The VZ design below stays valid for that track, and its guest work carries over to a Cloud Hypervisor port. The guest also boots under VZ now (`vzvmm boot`, `boot-vz.sh`, MAC1/MAC2).
 
 ## How it works
 
