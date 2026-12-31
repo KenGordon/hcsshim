@@ -7,7 +7,9 @@ Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`b
 | Script | What it does |
 |---|---|
 | `build-guest.sh` | Builds the guest `initrd.img` / `rootfs.tar.gz` / `delta.tar.gz`. Go is cross-compiled natively (tags `rego virtioguest`); C `init`/`vsockexec` and the Azure Linux 3.0 aarch64 base are built in an Azure Linux `container`, using the repository `Makefile`. |
-| `build-kernel.sh` | Builds the arm64 guest kernel `Image` (Azure Linux 6.6 source, VZ device model built in) in an Azure Linux `container`. |
+| `build-kernel.sh`, `kernel-vz.config` | Builds the arm64 guest kernel `Image` (Azure Linux 6.6 source with the `kernel-vz.config` fragment: VZ device model built in, no Hyper-V) in an Azure Linux `container`. |
+| `build-vzvmm.sh`, `vzvmm/` | Builds `vzvmm`, the Swift Virtualization.framework helper, and ad-hoc signs it with the virtualization entitlement (`~/hcsshim-macos-port/bin/vzvmm`). |
+| `boot-vz.sh` | Boots the newest guest and kernel with `vzvmm` and connects `gcsprobe` over hybrid vsock (stages, logs, entropy and the GCS bridge). Extra arguments go to `gcsprobe`. |
 | `containerd.sh` | Builds containerd v2.4.4 for darwin from a pinned commit, fetches crictl/critest, and runs a private containerd as the user (`fetch`, `start`, `stop`, `status`, `pull`, `ctr`, `crictl`, `critest`). |
 | `stub-shim.sh`, `cri/` | MAC0 stub runtime handler and pod configs. |
 | `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |

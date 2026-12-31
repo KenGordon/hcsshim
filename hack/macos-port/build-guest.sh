@@ -24,7 +24,7 @@ mkdir -p "$gobin" "$MP_OUT/base"
 echo "==> cross-compiling Go guest binaries (linux/arm64, tags: $MP_GO_TAGS)"
 for pkg in cmd/gcs cmd/gcstools cmd/hooks/wait-paths; do
     (cd "$MP_ROOT" && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 \
-        go build -tags "$MP_GO_TAGS" -ldflags "-s -w" -o "$gobin/$pkg" "./$pkg")
+        go build -trimpath -tags "$MP_GO_TAGS" -ldflags "-s -w" -o "$gobin/$pkg" "./$pkg")
 done
 
 pkg_hash=$(printf '%s\n' $MP_AZL3_PACKAGES | sort | mp_sha256 | cut -c1-12)

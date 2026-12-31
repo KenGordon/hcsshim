@@ -214,7 +214,7 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
   A second run flips one byte of the layer on the host, through the shared file. The guest's read fails with `EIO` from dm-verity. Transcript: [README.md](README.md#disk-scheme-end-to-end).
 - **Local guest build (MAC1).** Everything is built on the Mac; the remote L1 isn't used.
   - `build-guest.sh`: Go cross-compiled natively with tags `rego virtioguest`. Static C `init`/`vsockexec`, the Azure Linux 3.0 aarch64 base (`tdnf --installroot`, same package list as Linux) and `initrd.img`/`rootfs.tar.gz` built in an Azure Linux 3.0 arm64 `container`, using the repository `Makefile` out of tree. About 3 minutes the first time.
-  - `build-kernel.sh`: the Azure Linux 6.6.165.2 source, starting from the packaged arm64 config, with the VZ device model, dm-verity, dm-crypt and dm-integrity, and `binfmt_misc` built in. It outputs the uncompressed `Image` that VZ needs. About 5 minutes. It boots under VZ, as the end-to-end test shows. It still carries the packaged config's Hyper-V drivers, which are harmless and will be trimmed with the config fragment.
+  - `build-kernel.sh`: the Azure Linux 6.6.165.2 source, starting from the packaged arm64 config, with the VZ device model, dm-verity, dm-crypt and dm-integrity, and `binfmt_misc` built in. It outputs the uncompressed `Image` that VZ needs. About 5 minutes. It boots under VZ, as the end-to-end test shows.
 
 - **MAC0 (done).**
   - `containerd.sh` builds containerd v2.4.4 for darwin/arm64 from the pinned commit (`go build`, no cgo) and fetches crictl and critest 1.38.0 for darwin/arm64 (sha256-pinned in `common.sh`). It runs containerd as the user under `~/hcsshim-macos-port/ctrd`.
@@ -223,7 +223,20 @@ Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `containe
   - Linux images are pulled with `containerd.sh pull`.
   - Swift 6.4 (Xcode) and `codesign` are available for `vzvmm`.
 
-Not yet done: the MAC1 boot exit test (it needs uvmtester `macos-vz` or `vzvmm`), `vzvmm`, and the shim and snapshotter on darwin. The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (MAC2/MAC7). They are written at virtio level, so Cloud Hypervisor would share them.
+- **MAC1 (done).**
+  - The kernel options are now a config fragment, `kernel-vz.config`, merged onto the packaged config with `merge_config.sh`. `build-kernel.sh` fails if any of its settings doesn't survive `olddefconfig`, or if any Hyper-V option is left (`# CONFIG_HYPERV is not set` removes VMBus, hv_sock, storvsc, netvsc, the Hyper-V PCI, balloon and utilities).
+  - `vzvmm` was started early (Swift package `vzvmm/`, built and ad-hoc signed with the virtualization entitlement by `build-vzvmm.sh`). The GCS mounts the `hcs-ro`/`hcs-rw` shares at startup, which uvmtester can't provide, and `vzvmm` is needed anyway. `vzvmm boot` takes the VM on the command line:
+    - kernel, initrd, command line, CPUs, memory;
+    - virtio-fs shares, an optional NAT NIC, virtio-rng and the console (hvc0) to a file;
+    - hybrid vsock: every guest connection to a declared host port P is relayed to `<prefix>_<service GUID of P>`, OpenVMM's naming, so Linux-port host tools work unchanged. VZ has no wildcard listener, so the ports are declared (by default 1, 109, 2056, 2058 and `0x40000000`–`0x40000400` for the bridge and stdio). Each connection is relayed separately, unlike uvmtester's single-connection forwarder.
+  - `boot-vz.sh` appends `startup_2056.sh` to the initrd, starts `gcsprobe` (it builds for darwin unchanged) on the hybrid sockets and boots with `vzvmm`. Result: `STAGE startup`, `STAGE init`, entropy served, the kernel log on 2058 and the GCS log on 109 (`GCS started`, `bridge connected, serving`). Boot to bridge takes under a second.
+  - The Go guest binaries are reproducible: `build-guest.sh` now builds with `-trimpath`, and two builds give the same sha256 for `gcs`, `gcstools` and `wait-paths`.
+  - Findings:
+    - An appended uncompressed cpio must start at a 4-byte-aligned offset, or the kernel rejects the initrd ("invalid magic at start of compressed archive"). `boot-vz.sh` pads; `hack/linux-port/boot-openvmm.sh` has the same latent issue.
+    - VZ restarts the VM when the guest resets: with `panic=-1` a guest that panics reboots in place, and the VM is never reported stopped. A reset drops every guest vsock connection, so the VM manager will treat loss of the GCS bridge as VM exit (MAC4). Recorded as nice-to-have N10 in [APPLE-ASKS.md](APPLE-ASKS.md).
+    - A dispatch signal source never fired in `vzvmm` while the main thread waited; signals are blocked in every thread and taken with `sigwait` instead.
+
+Not yet done: `vzvmm`'s VM service, and the shim and snapshotter on darwin. The NIC lookup (`network.InstanceIDToName`) and time sync still need `virtioguest` variants (MAC7). They are written at virtio level, so Cloud Hypervisor would share them.
 
 ## Milestones
 
@@ -256,7 +269,7 @@ Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5
     It starts from the Azure Linux arm64 config, trimmed, and is stored in the repo as a config fragment.
 - If something can't be built that way, the fallback is a local VZ build VM. Remote machines are no longer used for the guest.
 - Reuse `startup_2056.sh`, which reports `STAGE` lines on vsock 2056.
-- **Exit:** `uvmtester-macos` boots the output with `--ready-vsock-line '2056=^STAGE init$'`, and the GCS log arrives on port 109. Running the build twice gives the same sha256 for the Go binaries.
+- **Exit:** the output boots (`vzvmm boot`, see Status; uvmtester can't serve the disk shares the GCS mounts) and reaches `STAGE init`, and the GCS log arrives on port 109. Running the build twice gives the same sha256 for the Go binaries.
 
 ### MAC2 — GCS bridge over virtio-vsock (no hcsshim VM code yet)
 - `gcsprobe` builds for darwin. `uvmtester-macos --vsock-forward` relays the bridge port `0x40000000`, entropy on port 1 and the log on 109 to gcsprobe's sockets.
