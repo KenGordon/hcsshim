@@ -2,7 +2,7 @@
 
 // vzdisk-e2e exercises the macOS "virtio-fs files as virtual SCSI disks"
 // scheme end to end using the real host (internal/vzdisk) and guest
-// (internal/guest/storage/scsi, vzguest build) code:
+// (internal/guest/storage/scsi, virtioguest build) code:
 //
 //	macOS host:  vzdisk-e2e host-attach <state-dir>   # build verity layer + scratch, hard-link into share
 //	VZ guest:    vzdisk-e2e guest                      # loop -> verity superblock -> mount -> unmount -> unplug
@@ -10,7 +10,7 @@
 //	macOS host:  vzdisk-e2e host-tamper <state-dir>   # optional: flip one data byte of the layer;
 //	                                                   # the guest must then get EIO through dm-verity
 //
-// The guest side must be built with GOOS=linux -tags vzguest and run as root
+// The guest side must be built with GOOS=linux -tags virtioguest and run as root
 // with <state-dir>/disks/ro and <state-dir>/disks/rw mounted (virtio-fs) at
 // /run/vz/disks/ro and /run/vz/disks/rw.
 package main

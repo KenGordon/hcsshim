@@ -1,10 +1,10 @@
-//go:build linux && !vzguest
-// +build linux,!vzguest
+//go:build linux && !virtioguest
+// +build linux,!virtioguest
 
 package scsi
 
-// Hyper-V (VMBus storvsc) device discovery. The macOS/Virtualization.framework
-// guest replaces these with the virtio-fs file-backed variants in scsi_vz.go.
+// Hyper-V (VMBus storvsc) device discovery. The virtio guest (virtioguest tag)
+// replaces these with scsi_virtio.go.
 
 import (
 	"context"

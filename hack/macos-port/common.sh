@@ -22,8 +22,8 @@ MP_BUILDER_CPUS=${MP_BUILDER_CPUS:-8}
 MP_BUILDER_MEM=${MP_BUILDER_MEM:-8192M}
 
 # Go build tags for the macOS guest GCS: the Rego enforcer, as for the other
-# LCOW guests, plus the Virtualization.framework device model (D-M8).
-MP_GO_TAGS=${MP_GO_TAGS:-rego vzguest}
+# LCOW guests, plus the virtio guest device model (D-M8).
+MP_GO_TAGS=${MP_GO_TAGS:-rego virtioguest}
 
 # The following pins track hack/linux-port/common.sh; keep them in step.
 # Azure Linux 3.0 base packages (parma-azure utilityvm-base-packages.json).

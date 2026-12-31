@@ -5,7 +5,7 @@
 ## TL;DR
 
 - **What:** the macOS port is the third host for hcsshim's LCOW stack, after Windows/HCS and the Linux/OpenVMM port ([../linux-port/ExecutiveSummary.md](../linux-port/ExecutiveSummary.md)). Each pod will run in its own Linux utility VM (UVM) on Apple's **Virtualization.framework (VZ)**, driven by unmodified containerd and crictl. Only Linux containers are supported, on Apple silicon (arm64).
-- **How:** the shim stays Go and cgo-free. VZ is driven by a small Swift helper process (`vzvmm`), as OpenVMM is on Linux. The guest is the **same GCS source** built with a `vzguest` tag, so the Hyper-V GCS binary is unaffected.
+- **How:** the shim stays Go and cgo-free. VZ is driven by a small Swift helper process (`vzvmm`), as OpenVMM is on Linux. The guest is the **same GCS source** built with a `virtioguest` tag, so the Hyper-V GCS binary is unaffected. The tag names the device model, not the VMM, so a later Cloud Hypervisor port would reuse the same guest build.
   - The one hard gap is that VZ can't hot-plug block devices, yet every container start attaches its image layers and scratch disk.
   - The port bridges this by presenting those disks as **files in a virtio-fs share** that the guest attaches as **loop devices**. Everything above the device lookup is unchanged: the host SCSI controller, the `MappedVirtualDisk`/`SCSIDevice` messages, and the guest's dm-verity, policy and mount path.
 - **Status:** the foundations are done and proven on this Mac.
@@ -25,7 +25,7 @@ flowchart LR
   shim -->|AddSCSIDisk = hard link| share[("disk shares<br/>ro/ rw/")]
   vzvmm -.-> uvm
   share -.virtio-fs.-> uvm
-  subgraph uvm["Utility VM per pod (vzguest GCS, virtio kernel)"]
+  subgraph uvm["Utility VM per pod (virtioguest GCS, virtio kernel)"]
     gcs["GCS"] --> loop["loop → dm-verity → mount"] --> runc["runc"] --> c["containers"]
   end
 ```
@@ -36,7 +36,7 @@ The macOS host sits alongside the other two:
 |---|---|---|---|
 | VMM | HCS | OpenVMM process on `/dev/mshv` | `vzvmm` helper on VZ (Swift; the shim stays cgo-free) |
 | Device model seen by the guest | VMBus | VMBus (emulated by OpenVMM) | **virtio** |
-| Guest | C-ACI / LCOW guest | unchanged | same GCS source with tag `vzguest`; virtio arm64 kernel |
+| Guest | C-ACI / LCOW guest | unchanged | same GCS source with tag `virtioguest`; virtio arm64 kernel |
 | Layers and scratch | SCSI hot-add | SCSI hot-add | **hard link into a virtio-fs share → loop device in the guest** |
 | Verity / policy / dm-crypt | guest `modifyMappedVirtualDisk` | unchanged | **unchanged** |
 | Guest artefact build | Windows pipeline | remote Linux VM | **locally on the Mac**: Go cross-compiled, C, rootfs and kernel built in Apple `container` |
@@ -58,6 +58,8 @@ Integrity doesn't rest on the share. A host can change a file under the guest, j
 
 All of the following was captured on the Mac at commit `60b7c52`.
 
+> **Note:** after this capture, the guest build tag was renamed from `vzguest` to `virtioguest`. `scsi_vz.go` was split into `scsi_virtio.go` (virtio-level: the slot table, controller mapping, `AttachCheck` and a disk-backend seam) and `scsi_virtio_share.go` (the VZ virtio-fs and loop backend). Behaviour is unchanged, and the test suites in step 4 pass again after the rename. The captured output below keeps the old names.
+
 ### 1. The Mac and its tools
 
 ```console
@@ -77,7 +79,7 @@ Apple's `container` CLI comes from Homebrew (`brew install container`) and needs
 
 ### 2. The guest builds locally
 
-`hack/macos-port/build-guest.sh` first cross-compiles the Go guest binaries natively (`GOOS=linux GOARCH=arm64`, tags `rego vzguest`). It then builds the following in an Azure Linux 3.0 container, using the repository's own `Makefile`:
+`hack/macos-port/build-guest.sh` first cross-compiles the Go guest binaries natively (`GOOS=linux GOARCH=arm64`, tags `rego virtioguest`). It then builds the following in an Azure Linux 3.0 container, using the repository's own `Makefile`:
 - the C `init` and `vsockexec`;
 - the Azure Linux base rootfs (`tdnf --installroot`, the same package list as the Linux port);
 - `initrd.img`.
@@ -175,7 +177,7 @@ $ go test -tags vzguest -v -run VZ ./internal/guest/storage/scsi/
 
 ### 5. The disk scheme end to end, across macOS and a VZ VM
 
-`hack/macos-port/vzdisk-e2e` drives the **real** host package (`internal/vzdisk`) on macOS and the **real** guest package (`internal/guest/storage/scsi`, `vzguest`) inside a VZ VM. The VM is started by `container run -k` with the kernel from step 3, and the two disk directories are shared over virtio-fs at the paths the GCS uses, with `ro` read-only.
+`hack/macos-port/vzdisk-e2e` drives the **real** host package (`internal/vzdisk`) on macOS and the **real** guest package (`internal/guest/storage/scsi`, `virtioguest`) inside a VZ VM. The VM is started by `container run -k` with the kernel from step 3, and the two disk directories are shared over virtio-fs at the paths the GCS uses, with `ro` read-only.
 
 **Hot-add on the host.** The host builds a layer the way the snapshotter does (`tar2ext4` with dm-verity appended, all plain Go on macOS), plus a 64 MiB scratch disk, and attaches them at LUNs 0 and 1. The share entries are hard links, with the same inode as the originals:
 

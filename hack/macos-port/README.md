@@ -6,9 +6,9 @@ Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`b
 
 | Script | What it does |
 |---|---|
-| `build-guest.sh` | Builds the guest `initrd.img` / `rootfs.tar.gz` / `delta.tar.gz`. Go is cross-compiled natively (tags `rego vzguest`); C `init`/`vsockexec` and the Azure Linux 3.0 aarch64 base are built in an Azure Linux `container`, using the repository `Makefile`. |
+| `build-guest.sh` | Builds the guest `initrd.img` / `rootfs.tar.gz` / `delta.tar.gz`. Go is cross-compiled natively (tags `rego virtioguest`); C `init`/`vsockexec` and the Azure Linux 3.0 aarch64 base are built in an Azure Linux `container`, using the repository `Makefile`. |
 | `build-kernel.sh` | Builds the arm64 guest kernel `Image` (Azure Linux 6.6 source, VZ device model built in) in an Azure Linux `container`. |
-| `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`vzguest`). |
+| `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`virtioguest`, `share` disk backend). |
 
 ## Disk scheme end to end
 
@@ -17,7 +17,7 @@ Run from the repository root:
 ```sh
 S=/tmp/vzdisk-e2e K=out/macos-port/<ts>-kernel/Image
 go build -o $S/bin/host ./hack/macos-port/vzdisk-e2e
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags vzguest -o $S/bin/guest ./hack/macos-port/vzdisk-e2e
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags virtioguest -o $S/bin/guest ./hack/macos-port/vzdisk-e2e
 $S/bin/host host-attach $S/state
 container run --rm --cap-add ALL -k $K \
   --mount type=bind,source=$S/state/disks/ro,target=/run/vz/disks/ro,readonly \

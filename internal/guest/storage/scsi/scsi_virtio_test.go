@@ -1,5 +1,5 @@
-//go:build linux && vzguest
-// +build linux,vzguest
+//go:build linux && virtioguest
+// +build linux,virtioguest
 
 package scsi
 
@@ -21,7 +21,7 @@ type fakeLoops struct {
 	next     int
 }
 
-func setupVZ(t *testing.T) (string, *fakeLoops) {
+func setupShare(t *testing.T) (string, *fakeLoops) {
 	t.Helper()
 	root := t.TempDir()
 	for _, d := range []string{"ro", "rw"} {
@@ -30,8 +30,9 @@ func setupVZ(t *testing.T) (string, *fakeLoops) {
 		}
 	}
 	f := &fakeLoops{attached: map[string]string{}, readOnly: map[string]bool{}}
-	oldRoot, oldAttach, oldDetach, oldStat, oldCheck := vzDiskRoot, loopAttach, loopDetach, osStat, AttachCheck
-	vzDiskRoot = root
+	oldRoot, oldAttach, oldDetach, oldStat, oldCheck, oldBackend := shareDiskRoot, loopAttach, loopDetach, osStat, AttachCheck, diskBackend
+	shareDiskRoot = root
+	diskBackend = shareBackend{}
 	osStat = os.Stat
 	loopAttach = func(backing string, ro bool) (string, error) {
 		dev := fmt.Sprintf("/dev/loop%d", f.next)
@@ -47,10 +48,10 @@ func setupVZ(t *testing.T) (string, *fakeLoops) {
 		delete(f.attached, dev)
 		return nil
 	}
-	vzLoops = map[vzSlot]string{}
+	virtioDisks = map[virtioSlot]string{}
 	t.Cleanup(func() {
-		vzDiskRoot, loopAttach, loopDetach, osStat, AttachCheck = oldRoot, oldAttach, oldDetach, oldStat, oldCheck
-		vzLoops = map[vzSlot]string{}
+		shareDiskRoot, loopAttach, loopDetach, osStat, AttachCheck, diskBackend = oldRoot, oldAttach, oldDetach, oldStat, oldCheck, oldBackend
+		virtioDisks = map[virtioSlot]string{}
 	})
 	return root, f
 }
@@ -62,8 +63,8 @@ func touch(t *testing.T, p string) {
 	}
 }
 
-func Test_VZ_GetDevicePath_ReadOnlyLayer_IsCachedAndUnplugged(t *testing.T) {
-	root, f := setupVZ(t)
+func Test_Virtio_GetDevicePath_ReadOnlyLayer_IsCachedAndUnplugged(t *testing.T) {
+	root, f := setupShare(t)
 	touch(t, filepath.Join(root, "ro", "c0_l2"))
 	ctx := context.Background()
 
@@ -92,8 +93,8 @@ func Test_VZ_GetDevicePath_ReadOnlyLayer_IsCachedAndUnplugged(t *testing.T) {
 	}
 }
 
-func Test_VZ_GetDevicePath_ReadWriteScratch(t *testing.T) {
-	root, f := setupVZ(t)
+func Test_Virtio_GetDevicePath_ReadWriteScratch(t *testing.T) {
+	root, f := setupShare(t)
 	touch(t, filepath.Join(root, "rw", "c1_l0"))
 	dev, err := GetDevicePath(context.Background(), 1, 0, 0)
 	if err != nil {
@@ -104,8 +105,8 @@ func Test_VZ_GetDevicePath_ReadWriteScratch(t *testing.T) {
 	}
 }
 
-func Test_VZ_GetDevicePath_WaitsForFile(t *testing.T) {
-	root, _ := setupVZ(t)
+func Test_Virtio_GetDevicePath_WaitsForFile(t *testing.T) {
+	root, _ := setupShare(t)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
 		touch(t, filepath.Join(root, "ro", "c0_l5"))
@@ -117,8 +118,8 @@ func Test_VZ_GetDevicePath_WaitsForFile(t *testing.T) {
 	}
 }
 
-func Test_VZ_GetDevicePath_ContextTimeout(t *testing.T) {
-	setupVZ(t)
+func Test_Virtio_GetDevicePath_ContextTimeout(t *testing.T) {
+	setupShare(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	if _, err := GetDevicePath(ctx, 0, 9, 0); !errors.Is(err, context.DeadlineExceeded) {
@@ -126,8 +127,8 @@ func Test_VZ_GetDevicePath_ContextTimeout(t *testing.T) {
 	}
 }
 
-func Test_VZ_GetDevicePath_Rejects(t *testing.T) {
-	root, f := setupVZ(t)
+func Test_Virtio_GetDevicePath_Rejects(t *testing.T) {
+	root, f := setupShare(t)
 	ctx := context.Background()
 	if _, err := GetDevicePath(ctx, 0, 0, 1); err == nil {
 		t.Fatal("expected error for partition")
@@ -148,8 +149,8 @@ func Test_VZ_GetDevicePath_Rejects(t *testing.T) {
 	}
 }
 
-func Test_VZ_AttachCheck_RejectionDetaches(t *testing.T) {
-	root, f := setupVZ(t)
+func Test_Virtio_AttachCheck_RejectionDetaches(t *testing.T) {
+	root, f := setupShare(t)
 	touch(t, filepath.Join(root, "rw", "c0_l4"))
 	denied := errors.New("denied by policy")
 	var seen string
@@ -168,7 +169,18 @@ func Test_VZ_AttachCheck_RejectionDetaches(t *testing.T) {
 	}
 }
 
-func Test_VZ_ActualControllerNumber_Identity(t *testing.T) {
+func Test_Virtio_SelectDiskBackend(t *testing.T) {
+	old := diskBackend
+	t.Cleanup(func() { diskBackend = old })
+	if err := SelectDiskBackend("share"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SelectDiskBackend("nvme"); err == nil {
+		t.Fatal("expected error for unknown backend")
+	}
+}
+
+func Test_Virtio_ActualControllerNumber_Identity(t *testing.T) {
 	for _, c := range []uint8{0, 1, 3} {
 		if n, err := ActualControllerNumber(context.Background(), c); err != nil || n != c {
 			t.Fatalf("controller %d -> %d, %v", c, n, err)
@@ -178,18 +190,18 @@ func Test_VZ_ActualControllerNumber_Identity(t *testing.T) {
 
 // Exercises the real loop ioctls. Needs root and /dev/loop-control, so it is
 // skipped in unprivileged environments.
-func Test_VZ_RealLoopAttachDetach(t *testing.T) {
+func Test_Virtio_RealLoopAttachDetach(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires root")
 	}
 	if _, err := os.Stat("/dev/loop-control"); err != nil {
 		t.Skip("no /dev/loop-control")
 	}
-	backingDir := os.Getenv("VZ_LOOP_TEST_DIR") // e.g. a virtio-fs mount
+	backingDir := os.Getenv("LOOP_TEST_DIR") // e.g. a virtio-fs mount
 	if backingDir == "" {
 		backingDir = t.TempDir()
 	}
-	backing := filepath.Join(backingDir, "vz-loop-test-disk")
+	backing := filepath.Join(backingDir, "loop-test-disk")
 	if err := os.WriteFile(backing, make([]byte, 1<<20), 0o600); err != nil {
 		t.Fatal(err)
 	}

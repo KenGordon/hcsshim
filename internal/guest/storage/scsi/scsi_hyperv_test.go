@@ -1,5 +1,5 @@
-//go:build linux && !vzguest
-// +build linux,!vzguest
+//go:build linux && !virtioguest
+// +build linux,!virtioguest
 
 package scsi
 

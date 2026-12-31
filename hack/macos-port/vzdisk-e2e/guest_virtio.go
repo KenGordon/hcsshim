@@ -1,4 +1,4 @@
-//go:build linux && vzguest
+//go:build linux && virtioguest
 
 package main
 

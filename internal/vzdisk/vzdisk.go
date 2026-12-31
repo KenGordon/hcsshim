@@ -10,7 +10,7 @@
 //
 // The link name encodes the (controller, LUN) slot the host allocated, so the
 // existing host/guest protocol (MappedVirtualDisk / SCSIDevice requests) is used
-// unchanged. The guest (GCS built with the "vzguest" tag) waits for the file,
+// unchanged. The guest (GCS built with the "virtioguest" tag) waits for the file,
 // attaches it to a loop device and hands the loop device to the normal
 // dm-verity / policy / mount path. "Hot-remove" is the reverse: the guest detaches
 // the loop device in response to the SCSIDevice remove request and only then does
