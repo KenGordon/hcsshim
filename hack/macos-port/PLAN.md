@@ -1,0 +1,363 @@
+# Working plan: macOS-hosted hcsshim (Linux containers in Virtualization.framework UVMs)
+
+Plan for the `macos-port` branch, which starts from `linux-port` at `123ab2a`. **Draft for review; no code has been written yet.**
+
+## Goal and invariants
+
+Run Linux containers on an Apple silicon Mac with the same scheme as the Windows (HCS) and Linux (OpenVMM/MSHV) hosts:
+- unmodified upstream **containerd** with its CRI plugin, driven by the usual **crictl**/critest;
+- **`containerd-shim-lcow-v2`**, written in **Go** and built for macOS;
+- one **utility VM (UVM) per pod**, running the hcsshim guest (`/init`, GCS, runc).
+
+The VMM is Apple's **Virtualization.framework (VZ)**, the framework uvmtester's `macos-vz` backend uses. As OpenVMM does on Linux, VZ runs in a **separate helper process**: `vzvmm`, a small Swift program that the shim starts and controls over a ttrpc VM service API. The shim itself stays pure Go with no cgo (D-M1).
+
+- **Linux containers only.** Guests and images are `linux/arm64`; there is no WCOW and no macOS-container support.
+- **Reuse before writing.** The shim's controllers, `internal/gcs`, the CRI spec handling (D9: `base_runtime_spec` with `"windows": {}`) and the lcow snapshotter stay as they are where possible. macOS-specific code sits below the same interfaces the Linux port implemented: `vmmanager`, `guestmanager`, the network controller and the mount controllers.
+- **The macOS guest may differ.** The kernel and GCS for macOS UVMs may be their own builds where that simplifies the port: a virtio-only kernel config, and GCS with virtio device discovery in place of VMBus. What stays the same is the GCS **bridge protocol** and the host-side contract (resource types and `guestrequest`/`guestresource` messages), so the shim's controllers and `internal/gcs` keep working unchanged. Proposed mechanism: same source tree, with macOS-guest code behind a GCS build tag so the Hyper-V guest binary is untouched (D-M8). The CCE policy schema and semantics still don't change, but parity with the C-ACI guest isn't a goal on macOS.
+- **Non-confidential first.** VZ has no SNP/TDX, so attested C-ACI confidential mode can't be offered on macOS today. The guest still runs the same policy enforcement points in the same order as on Hyper-V (see [the disk scheme](#disk-scheme-virtio-fs-files-as-virtual-scsi-disks)), so confidential support can be added later without restructuring. Security policy passes through unchanged (open-door by default).
+- **No UVM abstraction refactor here** (see [Subsequent work](#subsequent-work-out-of-scope)). macOS gets a third backend beside HCS and OpenVMM, and duplication is accepted and tracked.
+- **Development model:**
+  - Everything host-side runs natively on the developer's Mac. The current dev machine is an M2 Max with 64 GB on macOS 27.3, with Go 1.27.5 and Xcode.
+  - Guest artefacts are built **locally on the Mac** (D-M7). The Go parts (`gcs`, `gcstools`, hooks) cross-compile natively (`GOOS=linux GOARCH=arm64`). The parts that need a Linux toolchain run in a disposable local Linux container under **Apple's `container`** (native arm64 Linux containers in lightweight VMs on macOS 26+):
+    - the static C binaries `init` and `vsockexec`;
+    - the guest kernel;
+    - the root filesystem.
+
+    Docker and Podman are installed but not used. Sources go in read-only, outputs come back to `out/macos-port/`, and nothing is edited inside the container.
+
+## Alignment with Windows and Linux hosts
+
+| Concern | Windows (HCS, upstream) | Linux (`linux-port`, done) | macOS (this plan) |
+|---|---|---|---|
+| VMM / API | HCS (`hcsschema`) | OpenVMM process, ttrpc VM service (`vmservice.proto`), on `/dev/mshv` | **`vzvmm` helper process** (Swift, VZ), ttrpc VM service using a subset of the same `vmservice.proto` (D-M1, D-M9) |
+| VM config | HCS document from `builder/vm/lcow` | same document translated to OpenVMM (D7) | same document translated to `VZVirtualMachineConfiguration` |
+| Guest | C-ACI / LCOW guest | same guest, unchanged | **macOS guest build**: same GCS source with virtio discovery behind a build tag, virtio-only arm64 kernel (D-M8) |
+| Guest arch | amd64 (arm64 partial) | amd64 | **arm64** |
+| Host↔guest transport | Hyper-V sockets | hybrid vsock (Hyper-V sockets relayed to Unix sockets) | **virtio-vsock** (`VZVirtioSocketDevice`), which `vzvmm` relays to Unix sockets with **OpenVMM's hybrid-vsock conventions** (`<path>_<port>` listeners, `CONNECT <port>` for host-initiated connections). The shim's Linux-host vsock code is reused, with the same ports and bridge protocol (`AF_VSOCK` in the guest) |
+| Layers / scratch | SCSI hot-add of `layer.vhd` / `sandbox.vhdx` | SCSI hot-add over VMBus | **files on virtio-fs, as virtual SCSI disks**: hot-add and hot-remove mean adding or removing a hard link in a share, then the guest attaches a loop device. The host SCSI controller, the `MappedVirtualDisk`/`SCSIDevice` messages and the guest's verity and policy path are reused unchanged (D-M2) |
+| Pod NIC | HNS endpoint → VMBus NIC | CNI veth → tap → VMBus NIC | **no netns/CNI on darwin** → D-M3 |
+| Host bind mounts | Plan9 (HCS) | Plan9 served by the shim | **virtio-fs** (`VZVirtioFileSystemDevice`, share changed at run time by `vzvmm`) |
+| Guest device discovery | VMBus instance IDs | VMBus instance IDs | **virtio** in the macOS GCS build: (controller, LUN) → file on the disk share → loop device; NIC by MAC |
+| containerd | Windows build | upstream static release | upstream 2.4.x built for darwin (Homebrew has 2.4.4; or a pinned source build) |
+| Snapshotter | `windows-lcow` | `lcow` proxy plugin (ext4 `layer.vhd`) | same `lcow` proxy plugin built for darwin, keeping snapshots on the same APFS volume as the VM state so hard links work (D-M5) |
+| Guest artefact build | Windows build pipeline | remote Azure Linux L1 | **local**: Go cross-compile plus Apple `container` for C, kernel and rootfs (D-M7) |
+| Sandboxer | Windows deployment sandboxer | `podsandbox` (D8) | `podsandbox` |
+| Confidential | SNP (C-ACI) | planned (M3) | n/a |
+
+### Host, VMM and guest device model
+
+The device model the VMM presents to the guest decides which guest build is needed. The host operating system does not.
+
+| Host OS | Hypervisor | VMM | Device model presented to the guest | Guest build | How layer and scratch disks arrive | Status |
+|---|---|---|---|---|---|---|
+| Windows | Hyper-V | HCS | **VMBus** (storvsc SCSI, netvsc, Hyper-V sockets) | Standard LCOW guest | VMBus SCSI hot-add | Production (ContainerPlat / AKS) |
+| Windows | Hyper-V (WHP) | OpenVMM | **VMBus** (emulated by OpenVMM) | Standard | VMBus SCSI hot-add | Possible, not pursued |
+| Linux | MSHV | OpenVMM | **VMBus** (emulated) | Standard, unchanged | VMBus SCSI hot-add (patched OpenVMM controllers) | **Done:** `linux-port`, M5.0–M5.8 |
+| Linux | KVM | OpenVMM | **VMBus** (emulated) | Standard, unchanged | VMBus SCSI hot-add | Likely just works; untested |
+| Linux | MSHV or KVM | Cloud Hypervisor | **virtio** (virtio-blk, virtio-net, virtio-fs, vsock) | virtio guest (`vzguest`, with a virtio-blk backend) | virtio-blk hot-plug, found by serial | Analysed (see [Subsequent work](#subsequent-work-out-of-scope)) |
+| Linux | KVM | QEMU / Firecracker / others | **virtio** | virtio guest | virtio-blk hot-plug (QEMU); Firecracker has none | Not considered |
+| macOS | Hypervisor.framework | **VZ via `vzvmm`** | **virtio** (no block hot-plug) | **`vzguest`** (virtio-fs and loop backend) | Files hard-linked into a virtio-fs share, then loop devices (D-M2) | **In progress:** this plan |
+| macOS | Hypervisor.framework | OpenVMM (HVF backend, arm64) | **VMBus** (emulated) | Standard, unchanged | VMBus SCSI hot-add | Unevaluated (D-M10) |
+
+- **VMBus guests run unchanged.** HCS, and OpenVMM on any hypervisor, present VMBus, so the standard guest and C-ACI policy semantics carry over as they are.
+- **virtio hosts need the non-VMBus guest.** For VZ and Cloud Hypervisor that means the device-discovery seam, NIC lookup by MAC, virtio-fs mounts and time sync. Only the disk backend differs.
+- **The verity, policy and dm-crypt path is shared by every row.**
+- **Time sync:** the Hyper-V clock works on any VMBus host and `ptp_kvm` works on KVM. Neither exists on VZ.
+
+**Symmetry for the later refactor.** The table has two independent axes:
+1. the **host VMM adaptor** (HCS, OpenVMM, `vzvmm`/VZ, Cloud Hypervisor), which handles lifecycle, transport naming, and NIC, disk and share plumbing;
+2. the **guest device model** (VMBus, or virtio with a per-VMM disk backend).
+
+Today these are tangled: build tags mix host OS and VMM, and the guest tag is named after one VMM. The refactor (see [Subsequent work](#subsequent-work-out-of-scope)) can split them into an hcsshim-owned VMM interface with one adaptor per VMM, plus a small guest device-model layer. Each VMM would declare which guest model it needs, and any VMM that presents the same model would reuse that guest build. Rows that share a column then share code by construction: OpenVMM on any host with HCS for the guest, and Cloud Hypervisor with VZ for the guest. This plan doesn't do that; it only avoids making the split harder.
+
+## What uvmtester `macos-vz` gives us
+
+`macos-vz/` is a **Swift** CLI that is uvmtester's reference for VZ usage. This plan reuses its knowledge, configs and the harness itself, and its sources are the **starting point for `vzvmm`**, which is also Swift:
+- arm64 direct boot with `VZLinuxBootLoader` (kernel, initrd, command line) and a virtio console;
+- **raw** disk images on virtio-blk, fixed at boot;
+- `VZVirtioSocketDevice` listeners on guest ports: readiness, text streams such as `STAGE` lines on 2056, and `--vsock-forward PORT=/path.sock` to an operator's Unix socket;
+- run-and-hold and bounded shutdown (`requestStop` falling back to `stop`);
+- signing with the `com.apple.security.virtualization` entitlement.
+
+`--vsock-forward` lets this plan prove the GCS bridge with the existing `gcsprobe` (built for darwin) before any hcsshim VM code exists. This mirrors how M2 used uvmtester on Linux. Gaps found go into uvmtester's `missing-for-hcsshim.md`.
+
+## Key technical facts that shape the work
+
+1. **VZ storage is fixed at boot, but virtio-fs share contents are not.** virtio-blk devices cannot be hot-added or removed, while files inside a shared directory can be added and removed at any time. hcsshim hot-adds every container's layers and scratch to a UVM that is already running, so the port uses **files on virtio-fs** for disks (D-M2, [disk scheme](#disk-scheme-virtio-fs-files-as-virtual-scsi-disks)). The other run-time options are USB mass-storage hot-plug and NBD attachments. They were considered and rejected: neither keeps the host SCSI code or the guest path unchanged, and USB is slow.
+2. **The guest finds disks and NICs through VMBus.** Disks are found by SCSI controller GUID under `/sys/bus/vmbus/devices` (`internal/guest/storage/scsi`), NICs by VMBus instance ID (`internal/guest/network.InstanceIDToName`). Neither exists under VZ. Because the macOS guest may be its own build (D-M8), its GCS implements those two lookups differently:
+   - disks: (controller, LUN) → a file on the disk share → loop device;
+   - NICs: by MAC address.
+
+   None of this has to keep working on Hyper-V.
+3. **Kernel arguments assume Hyper-V.** `builder/vm/lcow` adds `initcall_blacklist=virtio_vsock_init` and `pci=off`. VZ's virtio devices are PCI and vsock is virtio, so the macOS UVM gets its own argument set without both. GCS time sync needs the Hyper-V PTP clock, so the macOS GCS build drops time sync, which also matches what the OpenVMM workaround does (`openvmm-gaps.md` item 4). The VM's clock comes from VZ's RTC.
+4. **CRI on darwin compiles but has no networking.** In containerd 2.4.4:
+   - `netns.NewNetNS` returns "not implemented on unix", so any **non-host-network pod fails** in `RunPodSandbox`;
+   - `setupSandboxFiles` is a no-op (GCS already writes hosts, hostname and resolv.conf);
+   - containerd 2.2+ supports pulls on darwin (erofs snapshotter).
+
+   crictl and critest ship darwin/arm64 binaries.
+5. **Prior art on macOS:**
+   - `containerd/nerdbox`: a containerd shim that runs containers in libkrun microVMs, with erofs layers and virtio-fs, and containerd outside the VM;
+   - Apple's `container`/Containerization: Swift, one VM per container, on VZ;
+   - Lima/vfkit: Go on VZ through Code-Hex/vz.
+
+   We borrow ideas (erofs on darwin, virtio-fs, vmnet) but keep hcsshim's shim, GCS and guest so the three hosts stay aligned.
+6. **VZ from Go means cgo, so the shim doesn't link VZ.** VZ is an Objective-C/Swift framework, and even `Code-Hex/vz` v4.0.0 (2026-12-06, mostly purego bindings) still needs cgo for an Objective-C bridge. Any binary that calls VZ must also be code-signed with `com.apple.security.virtualization`. With a helper process:
+   - the shim stays `CGO_ENABLED=0` Go and needs no signing;
+   - only `vzvmm` is signed;
+   - a VZ crash or hang takes down the helper, not the shim, which then tears down cleanly, as it does when OpenVMM dies on Linux.
+
+   Code-Hex/vz v4 remains a useful map of which VZ APIs can change a running VM, and when they appeared:
+   - shares and network attachments;
+   - `vmnet` networks with DHCP reservations and port forwarding (macOS 26+);
+   - NBD disk serving;
+   - custom virtio devices (macOS 27).
+
+   `vzvmm` calls those APIs directly from Swift.
+
+## Disk scheme: virtio-fs files as virtual SCSI disks
+
+### What the guest does today when a SCSI disk is added
+
+The guest never reacts to a disk appearing by itself. On Windows and on the Linux port, each disk is driven by host messages, and **all guest-side work happens in the `MappedVirtualDisk` modify handler**. The host controller is `internal/controller/device/scsi`; the guest handler is `hcsv2.(*Host).modifyMappedVirtualDisk` in `internal/guest/runtime/hcsv2/uvm.go`, which calls `internal/guest/storage/scsi`.
+
+**Add:**
+1. **Host** attaches the disk to the VM at (controller, LUN): HCS, or OpenVMM `AddSCSIDisk`.
+2. **Host** sends `MappedVirtualDisk` **Add** (`LCOWMappedVirtualDisk`: Controller, Lun, Partition, MountPath, ReadOnly, Encrypted, BlockDev, Options, EnsureFilesystem, Filesystem).
+3. **Guest** `scsi.GetDevicePath(controller, lun, partition)` finds the block device and waits or rescans until it appears.
+4. **Guest**, if read-only and a policy is set: `verity.ReadVeritySuperBlock(devPath)` reads the **dm-verity** superblock and root digest from the device. The ext4 check follows.
+5. **Guest** runs policy enforcement inside `PolicyEnforcer.WithMetadataRollback`:
+   - mount options are checked;
+   - **`EnforceDeviceMountPolicy(mountPath, rootDigest)`** for read-only layers, `EnforceRWDeviceMountPolicy` for scratch, `EnforceMountBlockDevicePolicy` for block devices;
+   - `hostMounts.AddRO/RWDevice` is called.
+6. **Guest** `scsi.Mount`:
+   - **dm-verity** target created from the verity info (`createVerityTarget`), or **dm-crypt** for encrypted scratch;
+   - `mkfs` if `EnsureFilesystem` is set;
+   - mount (`ro,noload` for layers).
+7. **Host** sends `CombinedLayers` Add, and the guest mounts the overlay, with its own policy check.
+
+**Remove:**
+1. **Host** sends `MappedVirtualDisk` **Remove**.
+2. **Guest** runs `EnforceDeviceUnmountPolicy` / `EnforceRWDeviceUnmountPolicy` and `hostMounts` removal.
+3. **Guest** `scsi.Unmount` unmounts and removes the verity or crypt devices.
+4. **Host** sends `SCSIDevice` **Remove**.
+5. **Guest** `scsi.UnplugDevice` deletes the device.
+6. **Host** detaches the disk.
+
+**Conclusion: no separate "device added" trigger is needed.** The modify message already runs the full path: wait for the device, read verity, enforce policy, set up dm-verity or dm-crypt, mount. The only Hyper-V-specific step is resolving the device in step 3 (and deleting it in Remove step 5). The macOS guest replaces just those two functions, so verity handling and every policy enforcement point run at exactly the same place in the sequence as on Hyper-V.
+
+### macOS equivalent
+
+**At VM creation**, `vzvmm` gives the UVM two virtio-fs devices with fixed tags, each sharing a per-VM directory under the shim's state directory:
+- `hcs-ro`: shared **read-only** (`VZSharedDirectory(readOnly: true)`), for layers;
+- `hcs-rw`: read-write, for scratch disks.
+
+The macOS GCS build mounts them at `/run/vz/disks/ro` and `/run/vz/disks/rw` when it starts, before it serves the bridge.
+
+**Hot-add (host):** `uvm_darwin.go` implements `AddSCSIDisk(attachment, controller, lun)` by creating a **hard link** to the snapshot's `layer.vhd` or `sandbox.vhd` named `c<controller>_l<lun>` in `ro/` or `rw/`, chosen by the attachment's read-only flag. Then:
+- no VZ call is needed;
+- the existing SCSI controller does slot allocation and reference counting, and sends the unchanged `MappedVirtualDisk` / `CombinedLayers` messages;
+- hard links rather than clones are required so writes to scratch land in the snapshot's file, which means snapshots and VM state must be on the same APFS volume.
+
+**Hot-add (guest, macOS GCS build):** `getDevicePath(controller, lun, partition)` does the following:
+- waits, with the same timeout and retry as the SCSI rescan, for `/run/vz/disks/{ro,rw}/c<controller>_l<lun>` to appear (virtio-fs lookups go to the host, so a new name becomes visible);
+- attaches a **loop device**: `LOOP_CONFIGURE` with `LO_FLAGS_READ_ONLY` for `ro`, and `LO_FLAGS_DIRECT_IO` to avoid double caching;
+- returns `/dev/loopN`, keeping a (controller, LUN) → loop table so repeated lookups return the same device.
+
+Partitions are rejected; LCOW layers and scratch disks are unpartitioned.
+
+From there the **unchanged** handler runs:
+- `ReadVeritySuperBlock(/dev/loopN)` → `EnforceDeviceMountPolicy(..., rootDigest)` → dm-verity on the loop device → mount;
+- for scratch: `EnforceRWDeviceMountPolicy` → optional dm-crypt → mount.
+
+The VHD footer at the end of the file doesn't matter: ext4 and verity use sizes from their own superblocks, as they do on Hyper-V.
+
+**Hot-remove:**
+- `MappedVirtualDisk` Remove runs unchanged: unmount-policy check, unmount, dm teardown.
+- `SCSIDevice` Remove → macOS `UnplugDevice` detaches the loop device (`LOOP_CLR_FD`) and forgets the slot.
+- Only then does `RemoveSCSIDisk` on the host unlink the file. The existing message order already guarantees the guest has let go before the host removes the file.
+
+### Confidential later: where the hooks are
+
+On macOS the enforcement and verity points are the existing ones, in the same order. Policy decisions see the same `MountPath` and verity root digest as on Hyper-V. When a confidential platform exists on macOS (none does in VZ today), the extra work fits as follows:
+- **Integrity of read-only layers:** already covered by dm-verity on the loop device. Every block read is checked against the root digest, so a host changing the file through virtio-fs is detected, exactly as with a host-controlled SCSI disk. The snapshotter must then produce verity-appended layers (`tar2ext4` with dm-verity, as C-ACI's tooling does).
+- **Scratch:** encrypted scratch uses the existing dm-crypt path on the loop device (`Encrypted: true`), the same code as on Hyper-V.
+- **Measurement of the attachment itself:** if a policy needs a check when the device first appears, it belongs in macOS `getDevicePath` (after the loop attach, before `ReadVeritySuperBlock`). That is the one new function in this path, and on macOS it plays the part the SCSI rescan plays on Hyper-V.
+
+## Status
+
+Implemented ahead of the milestones below (macOS 27.3.1, M2 Max, Apple `container` 1.8.0):
+
+- **Guest disk scheme (MAC3 guest half).**
+  - `internal/guest/storage/scsi`: the VMBus lookups (`GetDevicePath`, `UnplugDevice`, `ActualControllerNumber`) moved unchanged to `scsi_hyperv.go` (`linux && !vzguest`).
+  - `scsi_vz.go` (`linux && vzguest`) implements them as file wait → `LOOP_CONFIGURE` (read-only for `ro/`, direct I/O) with a (controller, LUN) table, `LOOP_CLR_FD`, and an identity controller mapping.
+  - The confidential hook is `scsi.AttachCheck`: it runs after the loop attach and before the caller sees the device, so before `ReadVeritySuperBlock` and policy.
+  - `cmd/gcs` calls `platformInit()` before `NewHost`. It is a no-op on Hyper-V; under `vzguest` it mounts the `hcs-ro`/`hcs-rw` shares.
+- **Host half.** `internal/vzdisk` holds the shared names (tags, `c<controller>_l<lun>`, `/run/vz/disks`) and `HostDir.Attach/Detach`: hard links with a same-volume check, slot-in-use detection, and detach only after the guest has unplugged. `uvm_darwin.go` will call it from `AddSCSIDisk`/`RemoveSCSIDisk`.
+- **Tests.**
+  - Unit tests in `scsi_vz_test.go` and `vzdisk/host_test.go`.
+  - `go test ./internal/guest/storage/... ./internal/guest/runtime/hcsv2/ ./cmd/gcs/ ./internal/vzdisk/` passes with and without `vzguest`, run as root in an Azure Linux/Debian `container` (a VZ VM). The Hyper-V sysfs lookup tests moved to `scsi_hyperv_test.go`.
+  - The real-loop test passes with the backing file on a virtio-fs mount, with direct I/O kept on.
+- **End to end.** `hack/macos-port/vzdisk-e2e` runs the real code across the boundary:
+  1. On macOS: a `tar2ext4` dm-verity layer and a 64 MiB scratch are hard-linked into `ro/` and `rw/`.
+  2. In a VZ VM, booted by `container run -k` with **our locally built kernel**, with the dirs shared over virtio-fs and `ro` read-only:
+     - `GetDevicePath` → `/dev/loop0` (ro=1, dio=1);
+     - `ReadVeritySuperBlock` returns the host's root hash;
+     - `scsi.Mount` creates `dm-verity-scsi-contr0-lun0-p0-<roothash>` on `loop0`, the same name as on Hyper-V, and mounts it;
+     - the scratch is formatted (`EnsureFilesystem`), mounted and written;
+     - unmount → `UnplugDevice` → no dm or loop devices left.
+  3. On macOS: unlink, and the host's `sandbox.vhd` now holds the guest's ext4.
+
+  A second run flips one byte of the layer on the host, through the shared file. The guest's read fails with `EIO` from dm-verity. Transcript: [README.md](README.md#disk-scheme-end-to-end).
+- **Local guest build (MAC1).** Everything is built on the Mac; the remote L1 isn't used.
+  - `build-guest.sh`: Go cross-compiled natively with tags `rego vzguest`. Static C `init`/`vsockexec`, the Azure Linux 3.0 aarch64 base (`tdnf --installroot`, same package list as Linux) and `initrd.img`/`rootfs.tar.gz` built in an Azure Linux 3.0 arm64 `container`, using the repository `Makefile` out of tree. About 3 minutes the first time.
+  - `build-kernel.sh`: the Azure Linux 6.6.165.2 source, starting from the packaged arm64 config, with the VZ device model, dm-verity, dm-crypt and dm-integrity, and `binfmt_misc` built in. It outputs the uncompressed `Image` that VZ needs. About 5 minutes. It boots under VZ, as the end-to-end test shows. It still carries the packaged config's Hyper-V drivers, which are harmless and will be trimmed with the config fragment.
+
+Not yet done: MAC0's containerd and crictl, the MAC1 boot exit test (it needs uvmtester `macos-vz` or `vzvmm`), `vzvmm`, and the shim and snapshotter on darwin. The NIC lookup (`network.InstanceIDToName`) and time sync still need `vzguest` variants (MAC2/MAC7).
+
+## Milestones
+
+Each step has an exit test run on the Mac. Numbering follows the Linux plan's M5 sub-milestones where they correspond.
+
+### MAC0 — Toolchain and private containerd on the Mac
+- `hack/macos-port/containerd.sh`, the counterpart of `hack/linux-port/containerd.sh`, runs a pinned containerd 2.4.x for darwin/arm64 as the user. Its config, root, state and socket live under `~/hcsshim-macos-port/ctrd`; it never touches a system containerd. It uses Homebrew 2.4.4 or a source build of the same tag, with sha256 pinned in `common.sh`.
+- Pinned crictl and critest 1.38.0 for darwin/arm64.
+- Swift 5.9+ (Xcode) for `vzvmm`, and a signing step for it alone: ad-hoc signing with the virtualization entitlement locally, Developer ID later. The shim and snapshotter are plain Go and need no signing.
+- Apple's `container` CLI for the guest build (D-M7). Done: `brew install container` (1.8.0, no admin prompt), then `container system start`.
+- **Exit:**
+  - `crictl info` works;
+  - a **host-network** pod with a stub handler reaches the shim, and a normal pod fails with the expected netns error (fact 4);
+  - `container run --rm mcr.microsoft.com/azurelinux/base/core:3.0 uname -m` prints `aarch64`.
+
+### MAC1 — macOS guest artefacts (arm64), built locally
+- `hack/macos-port/build-guest.sh` runs on the Mac and writes to `out/macos-port/<ts>-<commit>/`:
+  - **Go, natively on the Mac:** `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` builds of `gcs` (with the macOS guest tag, D-M8, and `rego`), `gcstools` and the hooks.
+  - **In a disposable Apple `container`** from a pinned Azure Linux 3.0 arm64 builder image (gcc, glibc-static, make, cpio, tdnf, kernel build dependencies). The checkout is mounted read-only and an output directory read-write. It builds:
+    - static `init` and `vsockexec` (`make bin/init bin/vsockexec`);
+    - the Azure Linux arm64 base rootfs (the linux-port's `make-azl3-base.sh` package list, with `runc`);
+    - `make all` to assemble `initrd.img` from those pieces.
+
+    The kernel build runs in the container's own filesystem, not on the case-insensitive APFS mount.
+  - **The kernel:** a **virtio-only** arm64 config of its own, independent of the C-ACI/Azure Linux one. Built in, because the initrd carries no modules:
+    - virtio vsock, blk, net, fs, console, rng and PCI;
+    - overlay, ext4, loop, dm-verity and dm-crypt (so the disk path matches Hyper-V);
+    - no Hyper-V drivers.
+
+    It starts from the Azure Linux arm64 config, trimmed, and is stored in the repo as a config fragment.
+- If something can't be built that way, the fallback is a local VZ build VM. Remote machines are no longer used for the guest.
+- Reuse `startup_2056.sh`, which reports `STAGE` lines on vsock 2056.
+- **Exit:** `uvmtester-macos` boots the output with `--ready-vsock-line '2056=^STAGE init$'`, and the GCS log arrives on port 109. Running the build twice gives the same sha256 for the Go binaries.
+
+### MAC2 — GCS bridge over virtio-vsock (no hcsshim VM code yet)
+- `gcsprobe` builds for darwin. `uvmtester-macos --vsock-forward` relays the bridge port `0x40000000`, entropy on port 1 and the log on 109 to gcsprobe's sockets.
+- **Exit:** the NegotiateProtocol v4 handshake passes. This settles transport the way D2 did on Linux, and shows the bridge protocol is unchanged in the macOS GCS build.
+
+### MAC3 — `vzvmm` skeleton and the virtio-fs disk scheme
+- Start `vzvmm` (Swift package `vzvmm/`, seeded from uvmtester's `macos-vz`). It serves the D-M9 (a) VM service on a Unix socket with:
+  - `CreateVM` (kernel, initrd, command line, CPUs, memory, and the `hcs-ro`/`hcs-rw` disk shares) and `ResumeVM`, `WaitVM`, `TeardownVM`;
+  - hybrid-vsock relaying of guest ports.
+
+  Disk hot-add and hot-remove need no `vzvmm` call; they are file operations on the shared directories.
+- Drive it with the existing Go `internal/openvmm/vmservice` client from `gcsprobe -vmservice`, so the Go side changes as little as possible.
+- Implement the [disk scheme](#disk-scheme-virtio-fs-files-as-virtual-scsi-disks):
+  - in the macOS GCS build: the disk shares mounted at startup, and `scsi.getDevicePath` / `UnplugDevice` replaced by file lookup + loop attach / loop detach;
+  - in gcsprobe: the hard-link add and remove.
+- Then run the Linux M5.2 container test: a `layer.vhd` and a scratch disk are hot-added to a running VM, GCS mounts them through the unchanged `MappedVirtualDisk` handler, `CombinedLayers` builds the overlay, and the container runs `echo hello`. Remove, unplug and unlink in order, and leave no loop or dm device.
+- Repeat with a **verity-appended** layer and a test Rego policy, to show the verity read and `EnforceDeviceMountPolicy` run in place and a wrong root digest is denied. Run encrypted scratch through dm-crypt as well.
+- Measure per-container attach latency, layer read throughput and scratch write throughput against the Linux figures.
+- **Exit:**
+  - D-M9 (a) works end to end (it stays open for the refactor review);
+  - the macOS discovery code has unit tests;
+  - the Hyper-V GCS build is unchanged and `go test ./internal/guest/...` still passes.
+
+### MAC4 — `vzvmm` complete and the VZ backend in hcsshim
+- `vzvmm` implements everything the shim needs through the VM service:
+  - create and start from the translated HCS document (D7 again);
+  - stop, wait and teardown;
+  - hybrid-vsock listeners and host-initiated connects;
+  - NIC attachment (D-M3);
+  - run-time changes to the bind-mount share (MAC8).
+
+  It exits when its control connection closes, so a dead shim never leaves a VM running.
+- On the Go side there is no cgo. `internal/vm/vmmanager/uvm_darwin.go` starts `vzvmm` and talks to it with the `vmservice` client, sharing as much of `uvm_linux.go` and `internal/openvmm` as the protocol allows. Its `AddSCSIDisk`/`RemoveSCSIDisk` are the hard-link operations, so `internal/controller/device/scsi` is used unchanged. The places it differs go into `DUPLICATION.md`.
+- `builder/vm/lcow` gets darwin kernel arguments: no `pci=off`, no vsock blacklist, time sync off.
+- `gcsprobe -vmmanager` runs on darwin.
+- **Exit:** the container test passes through `vmmanager`/`guestmanager`. Only `vzvmm` is signed. No VM, helper or socket is left afterwards, including after `kill -9` of the shim.
+
+### MAC5 — Shim under containerd on macOS
+- Build tags: shared LCOW files become `(windows && lcow) || linux || darwin`, the D5 approach extended. Linux-only pieces (`network_linux.go`, `crimounts_linux.go`, `plan9server`) get darwin counterparts or stubs.
+- `deploy-shim.sh` for macOS: builds the shim (Go, no cgo) and `vzvmm` (Swift), signs only `vzvmm`, stages boot files, and writes the `lcow` handler with `base_runtime_spec` (D9) and `podsandbox` (D8). As on Linux, the shim looks for the VMM binary beside itself.
+- **Exit:** `crictl runp/create/start/exec/logs/stop/rm` work on a host-network pod with `io.microsoft.cri.skip-pod-networking`, and teardown leaves no shim, VM or state directory.
+
+### MAC6 — Image layers
+- Build `cmd/containerd-lcow-snapshotter` for darwin; it uses pure Go `tar2ext4` and sparse files on APFS. Its root must be on the same APFS volume as the shim's state directory so the disk scheme's hard links work; `deploy-snapshotter.sh` checks this. Producing verity-appended layers is an option, off by default, used by the MAC3 verity test.
+- **Exit:** pull and run unmodified `linux/arm64` images: busybox and `mcr.microsoft.com/mirror/docker/library/ubuntu:resolute`.
+
+### MAC7 — Pod networking (decides D-M3)
+- The shim owns pod networking. It gives the UVM one virtio-net NIC at boot (VZ NAT first, then `vmnet` shared network with a DHCP reservation on macOS 26+) and configures it through GCS `AddNetworkInterface`. The macOS GCS build finds the NIC by MAC.
+- **Exit:** the container resolves names, runs `apt update`, and `ping www.microsoft.com` works (the Linux demo's network checks).
+
+### MAC8 — Host bind mounts over virtio-fs
+- `AddPlan9` / mapped directories become virtio-fs shares on macOS. A third virtio-fs device, `hcs-shares`, carries a `VZMultipleDirectoryShare` that `vzvmm` replaces at run time to add or remove a named host directory. The macOS GCS build mounts the matching subdirectory where the Hyper-V build would mount 9p. The share request message stays the same. This is separate from the disk shares, which only ever hold the shim's own links.
+- **Exit:** `cri/ctr-hostbind.json` passes: read-only directory, single file and writable directory, with no access outside the share.
+
+### MAC9 — Conformance and walkthrough
+- Run critest against the `lcow` handler on 2.4.x and compare failure by failure with the Linux results in `hack/linux-port/STATUS.md`. Expect the same VM-inherent gaps plus networking ones until D-M3 (b).
+- Port `demo-ubuntu.sh` and `uvmexec`, and add a macOS section to the executive summary.
+- **Exit:** results are recorded, and every failure is classified as inherent, also present on Linux/Windows, or a macOS gap.
+
+### MAC10 — Upstream asks
+- **containerd:** let a VM runtime own pod networking on darwin, either a sandboxer-reported pod IP or a no-netns mode, instead of the `NewNetNS` failure.
+- **hcsshim:** the macOS GCS build tag and its virtio discovery code, and the darwin build of the shim.
+- **uvmtester:** forwarding several ports, and virtio-fs directory shares (for MAC1/MAC2 bring-up of the disk scheme without `vzvmm`).
+- **Apple (Virtualization.framework, Containerization/`container`):** see [APPLE-ASKS.md](APPLE-ASKS.md). Only two genuinely need Apple: **block-device hot-plug** (the virtio-fs and loop workaround is nasty) and a **confidential VM mode** (there is no workaround). Everything else is nice to have. A paravirtual clock and entitlement-free isolated networking have only tolerable workarounds, so they head that list; the rest, such as the Swift helper and vsock relaying, have good ones.
+
+## Open decisions
+
+| ID | Decision | Options and proposal | When |
+|---|---|---|---|
+| D-M1 | How the shim drives VZ | **Decided: a separate helper process, `vzvmm`, written in Swift**, mirroring OpenVMM on Linux. The shim stays cgo-free and unsigned; only the helper carries the virtualization entitlement; VMM failures are isolated in their own process. Seeded from uvmtester's `macos-vz`. Rejected: VZ in the shim through `Code-Hex/vz/v4` (needs cgo and a signed shim), and a Go helper on vz v4 (still cgo). | Decided |
+| D-M2 | Getting layers and scratch into a running UVM without block hot-plug | **Decided: files on virtio-fs as virtual SCSI disks** ([disk scheme](#disk-scheme-virtio-fs-files-as-virtual-scsi-disks)). Hot-add and remove are hard links in read-only and read-write shares, addressed by (controller, LUN), and the guest attaches loop devices. The host SCSI controller, the messages and the guest verity and policy path are unchanged; only device lookup and unplug differ in the macOS GCS build. Rejected: a virtio-blk pool on NBD, USB mass-storage hot-plug, erofs over virtio-fs. | Decided |
+| D-M3 | Pod networking without netns/CNI on darwin | (a) **Proposed first:** host-network pods only, with the shim attaching and configuring the UVM NIC itself. Works with unmodified containerd, but CRI reports no pod IP and the pod network config is ignored. (b) An upstream containerd change for darwin so the sandbox (shim) owns networking and reports the pod IP. | MAC7 / MAC10 |
+| D-M4 | Shim identity and build tags | **Proposed:** the same binary, with shared files tagged `… \|\| darwin`, extending D5. | MAC5 |
+| D-M5 | Layer format | **Decided:** the ext4 `layer.vhd` format (D6), for alignment with Windows and Linux; it is what the disk scheme loop-mounts. | Decided |
+| D-M6 | amd64 images | **Proposed: arm64 only at first.** Rosetta for Linux (`VZLinuxRosettaDirectoryShare`) could later run amd64 images in the arm64 UVM. | After MAC9 |
+| D-M7 | Where guest artefacts are built | **Decided: locally on the Mac.** Go cross-compiles natively. C, the kernel and the rootfs build in a disposable Apple `container` (Azure Linux 3.0 arm64 builder image). Fallback: a local VZ build VM. | Decided |
+| D-M8 | How the macOS guest differs | (a) **Decided and in use:** same GCS source, with macOS-guest files behind the `vzguest` build tag for device discovery, mounts and time sync. One codebase, the Hyper-V GCS binary byte-for-byte unaffected, and the bridge protocol shared by construction. (b) A runtime flag in a single GCS binary: one artefact, but the Hyper-V guest carries macOS code paths. (c) A separate guest agent: most freedom, but the protocol and container code are duplicated. Kernel: its own virtio-only config in every case. Storage is done (`scsi_vz.go`, `cmd/gcs/platform_vz.go`); NIC lookup and time sync follow. | Decided |
+| D-M9 | Shim ↔ `vzvmm` protocol | **Chosen for now, subject to review: (a)** ttrpc carrying the subset of OpenVMM's `vmservice.proto` the shim uses: `CreateVM`, `ResumeVM`, `ModifyResource` (NIC, bind-mount share), `WaitVM`, `TeardownVM`. Disks need no RPC. macOS-only resources, the virtio-fs shares, go in as extensions. The Go client (`internal/openvmm/vmservice`) and much of `uvm_linux.go` are reused. Its weakness: `vzvmm` becomes an "OpenVMM look-alike", so VZ concepts are forced through another VMM's API. **Review item:** a cleaner end state may be a VMM abstraction owned by hcsshim, with thin adaptors to each host's natural API: HCS on Windows, OpenVMM's VM service on Linux, and a `vzvmm` protocol shaped around VZ on macOS (see [Subsequent work](#subsequent-work-out-of-scope)). (b) gRPC with grpc-swift; (c) JSON over a Unix socket. Hybrid-vsock relaying uses OpenVMM's conventions in every option. | Review with the refactor |
+| D-M10 | OpenVMM instead of VZ on macOS | OpenVMM has a Hypervisor.framework (HVF) backend on Apple silicon. If it is mature enough to boot the LCOW guest and hot-add VMBus SCSI, macOS could run the **standard, unchanged guest**: no `vzguest` disk workaround (D-M2), no Swift helper (D-M1), and the same VMM as the Linux port. Against it: less mature than VZ, no Rosetta, and no VZ virtio-fs for bind mounts (OpenVMM's own virtio-fs or Plan9 would be used instead). **Proposed:** a time-boxed boot and SCSI hot-add test on this Mac, using the Linux port's `gcsprobe`, before MAC3 commits to `vzvmm`. If it works, VZ stays as an option, and the guest work done so far remains useful for Cloud Hypervisor. | Before MAC3 |
+
+## Risks
+
+- **CRI on darwin is untested territory.** The podsandbox, the CRI mounts the shim rewrites (`crimounts_linux.go`) and the image-volume paths may hit unexpected darwin stubs. MAC0 and MAC5 find this early.
+- **Storage performance and coherency.** Loop devices over virtio-fs add a FUSE round trip per uncached read and may be slower than SCSI on Hyper-V; direct I/O on the loop device avoids double caching. VZ doesn't expose virtio-fs cache settings, so the guest lookup has to tolerate a short delay before a new link is visible (it already retries, as the SCSI rescan does). MAC3 measures both.
+- **Host access to disk files.** As with SCSI, the host can change a disk file at any time. dm-verity (read-only) and dm-crypt (scratch) are the protections, unchanged from Hyper-V. Without a policy (the macOS default) there is no protection, exactly as on Hyper-V.
+- **Hard links need one APFS volume** for snapshots and VM state. Checked at deploy and at `AddSCSIDisk`; falling back to copying is not allowed for scratch.
+- **Apple `container` requirements:** macOS 26+. Resolved for the build: it installs from Homebrew without admin rights, and `tdnf --installroot`, static C and the kernel all build in it (see [Status](#status)). Its stock kernel has no device-mapper, which doesn't matter: verity layers are built and measured on the macOS host (`tar2ext4`/`integrity-vhd`), and guest-side tests boot our kernel with `container run -k`. A guest kernel panic wedges the `container` service until it is restarted ([APPLE-ASKS.md](APPLE-ASKS.md) R1).
+- **Guest drift.** A separate macOS GCS build can fall behind the Hyper-V one. Keeping it to build-tagged files in the same tree (D-M8), sharing every bridge and container code path, and building both in CI limits this.
+- **A second language in the repo.** `vzvmm` brings Swift (and Xcode) into hcsshim's build. It is kept to one small package, with CI building it on a macOS runner, and only the macOS port needs it.
+- **Our own VMM service.** Unlike OpenVMM, `vzvmm` and its protocol are ours to maintain. Reusing `vmservice.proto` (D-M9) keeps the contract familiar, but the Swift ttrpc server is new code. Signing and notarization of `vzvmm` are needed beyond dev machines.
+- **Apple silicon only.** Intel Macs are not targeted.
+
+## Subsequent work (out of scope)
+
+- **UVM abstraction refactor.** After this port, hcsshim will have three VM backends (HCS, OpenVMM, VZ) behind `vmmanager`, each with its own device model:
+  - storage: SCSI/VMBus, SCSI with patched OpenVMM controllers, and virtio-fs files with loop devices;
+  - networking: HNS, tap+tc, and vmnet;
+  - shares: HCS Plan9, the shim's Plan9 server, and virtio-fs.
+
+  **Review item from D-M9:** rather than HCS, OpenVMM and an OpenVMM look-alike for VZ, the refactor should consider an abstraction **in hcsshim** with plug-in adaptors to each host's native VMM scheme: HCS on Windows, OpenVMM on Linux, and VZ (through `vzvmm`, with a VZ-shaped protocol) on macOS. That would let `vzvmm` drop `vmservice.proto`.
+
+  **Cloud Hypervisor on Linux/KVM (or MSHV), a likely fourth backend.** This is a light analysis, not a commitment.
+  - **Host side.** It is almost entirely the Linux/OpenVMM port: containerd with normal netns/CNI, the snapshotter, the shim, and tap NICs (`AddTapNIC`). What is new is a small Go client for CH's REST API (CH is already a separate process, like OpenVMM) and CH's hybrid-vsock naming (Firecracker style: `<socket>_<port>`, and `CONNECT <port>` for host-initiated connections, instead of OpenVMM's service-GUID names).
+  - **Guest side.** This is where it overlaps with macOS. CH is virtio-only, so it reuses the non-VMBus GCS work and the virtio kernel config:
+    - NIC lookup by MAC;
+    - virtio-fs share mounts in place of Plan9;
+    - the device-discovery seam (`GetDevicePath`, `UnplugDevice`, `ActualControllerNumber`);
+    - the unchanged verity, policy and dm-crypt path.
+
+    Two things differ from macOS. CH hot-plugs virtio-blk (`vm.add-disk` / `vm.remove-device`), so the disk backend finds devices by virtio-blk serial and the virtio-fs and loop workaround (D-M2) isn't needed. And `ptp_kvm` restores chrony time sync.
+  - **Implications.** The refactor should treat the guest device model (VMBus or virtio, with a per-VMM disk backend) separately from the host VMM adaptor. `vzguest` would then become a virtio-level guest tag. That rename is deferred; it is not part of this plan. CH also strengthens the case for native adaptors: its REST API is another example of a VMM that would be forced into an OpenVMM-shaped interface under D-M9 (a).
+
+  The refactor would define a host-neutral UVM interface (lifecycle, transport, storage, network, shares, capabilities), move the backend-specific code behind it, and replace the `(windows && lcow) || linux || darwin` tag pattern with backend selection. **It is not part of this plan.** This plan adds the macOS backend alongside the others and records each duplication it introduces in `hack/macos-port/DUPLICATION.md` as input to that refactor.
+- amd64 images via Rosetta (D-M6); live migration and VM snapshot/restore; CRI port-forward over vmnet; productisation (notarized packages, launchd services).

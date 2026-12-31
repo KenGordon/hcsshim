@@ -1,0 +1,64 @@
+# hack/macos-port
+
+Work towards running hcsshim's LCOW stack on macOS with Virtualization.framework. See [PLAN.md](PLAN.md) for the plan and status, and [APPLE-ASKS.md](APPLE-ASKS.md) for what we need from Apple.
+
+Prerequisites: Go and Xcode command-line tools, plus Apple's `container` CLI (`brew install container && container system start`). Outputs go to `out/macos-port/` (ignored by Git).
+
+| Script | What it does |
+|---|---|
+| `build-guest.sh` | Builds the guest `initrd.img` / `rootfs.tar.gz` / `delta.tar.gz`. Go is cross-compiled natively (tags `rego vzguest`); C `init`/`vsockexec` and the Azure Linux 3.0 aarch64 base are built in an Azure Linux `container`, using the repository `Makefile`. |
+| `build-kernel.sh` | Builds the arm64 guest kernel `Image` (Azure Linux 6.6 source, VZ device model built in) in an Azure Linux `container`. |
+| `vzdisk-e2e/` | Runs the disk scheme end to end: host `internal/vzdisk` ↔ guest `internal/guest/storage/scsi` (`vzguest`). |
+
+## Disk scheme end to end
+
+Run from the repository root:
+
+```sh
+S=/tmp/vzdisk-e2e K=out/macos-port/<ts>-kernel/Image
+go build -o $S/bin/host ./hack/macos-port/vzdisk-e2e
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags vzguest -o $S/bin/guest ./hack/macos-port/vzdisk-e2e
+$S/bin/host host-attach $S/state
+container run --rm --cap-add ALL -k $K \
+  --mount type=bind,source=$S/state/disks/ro,target=/run/vz/disks/ro,readonly \
+  -v $S/state/disks/rw:/run/vz/disks/rw -v $S/bin:/e2e \
+  docker.io/library/golang:1.27 sh -c 'apt-get -qq update && apt-get -qq install -y e2fsprogs >/dev/null; /e2e/guest guest'
+$S/bin/host host-tamper $S/state   # optional, then run the guest again
+$S/bin/host host-detach $S/state
+```
+
+Transcript from macOS 27.3.1 on an M2 Max, with kernel `6.6.165.2-lcow-vz` from `build-kernel.sh`:
+
+```text
+host: built /tmp/vzdisk-e2e/state/layer.vhd (ext4 32768 bytes + dm-verity), root hash 5f938366fa6c7ee98d67b9ac5343f3058073a590edf0fa0d5822324323e44cb2
+host: AddSCSIDisk controller=0 lun=0 read-only=true -> hard link /tmp/vzdisk-e2e/state/disks/ro/c0_l0
+host: AddSCSIDisk controller=0 lun=1 read-only=false -> hard link /tmp/vzdisk-e2e/state/disks/rw/c0_l1
+guest kernel: 6.6.165.2-lcow-vz
+guest: GetDevicePath(controller=0, lun=0) = /dev/loop0
+guest:   backing_file=/run/vz/disks/ro/c0_l0 ro=1 dio=1
+guest: ReadVeritySuperBlock(/dev/loop0) root hash 5f938366fa6c7ee98d67b9ac5343f3058073a590edf0fa0d5822324323e44cb2 (this is what EnforceDeviceMountPolicy checks)
+guest: /run/e2e/layer/hello.txt: hello from a layer built on the macOS host
+guest: dm-verity target
+    dm-0 name=dm-verity-scsi-contr0-lun0-p0-5f938366fa6c7ee98d67b9ac5343f3058073a590edf0fa0d5822324323e44cb2 slaves=loop0 ro=1
+guest: mounts
+    virtiofs /run/vz/disks/rw virtiofs rw,relatime 0 0
+    virtiofs /run/vz/disks/ro virtiofs ro,relatime 0 0
+    /dev/mapper/dm-verity-scsi-contr0-lun0-p0-5f93...4cb2 /run/e2e/layer ext4 ro,relatime,norecovery 0 0
+    /dev/loop1 /run/e2e/scratch ext4 rw,relatime 0 0
+guest: losetup
+    loop0 /run/vz/disks/ro/c0_l0 ro=1 dio=1
+    loop1 /run/vz/disks/rw/c0_l1 ro=0 dio=1
+guest: UnplugDevice(controller=0, lun=0) ok
+guest: UnplugDevice(controller=0, lun=1) ok
+guest: loop devices still bound (expect none)
+
+host: tampered with layer.vhd at offset 8192 (hello.txt data block)
+guest: ReadVeritySuperBlock(/dev/loop0) root hash 5f938366fa6c7ee98d67b9ac5343f3058073a590edf0fa0d5822324323e44cb2 (this is what EnforceDeviceMountPolicy checks)
+guest: reading /run/e2e/layer/hello.txt failed: read /run/e2e/layer/hello.txt: input/output error (dm-verity rejected the block)
+
+host: RemoveSCSIDisk controller=0 lun=0 -> link removed
+host: RemoveSCSIDisk controller=0 lun=1 -> link removed
+host: sandbox.vhd now contains the ext4 filesystem the guest created (magic 0xEF53)
+```
+
+The tampered layer still reports the original root hash, because only a data block changed. dm-verity detects the change on read. If a host rewrites the hash tree as well, the root hash changes and `EnforceDeviceMountPolicy` rejects the mount.

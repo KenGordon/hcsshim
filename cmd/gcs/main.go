@@ -463,6 +463,10 @@ func main() {
 		logrus.WithError(err).Fatal("failed to initialize new runc runtime")
 	}
 
+	if err := platformInit(); err != nil {
+		logrus.WithError(err).Fatal("platform initialization failed")
+	}
+
 	h := hcsv2.NewHost(rtime, tport, initialEnforcer, logWriter)
 	h.InitializeCgroupMemoryLimitUpdater(podsControl, *rootMemReserveBytes, podsLimit)
 
