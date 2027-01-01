@@ -93,7 +93,8 @@ Can start in parallel with M1 (artifact build and inventory need no OpenVMM runn
 - [ ] M2.7 (comparison, optional) Repeat M2.4 under the CHV backend to quantify how much would differ with a virtio-only VMM.
 
 ### M3 — Confidential boot (SNP) on Linux L1/MSHV
-- [ ] M3.1 Inventory SNP support on the L1 (MSHV caps, OpenVMM IGVM loading on MSHV, needed L1 SKU/security type). If OpenVMM cannot do SNP on Linux/MSHV in a reasonable timeframe, revisit D1.
+Planned in detail in [SNP-PLAN.md](SNP-PLAN.md) (branch `support-snp`). OpenVMM's SNP mode on MSHV is IGVM-only and virtio-only (no VMBus), so the SNP UVM is the virtio guest with a C-ACI kernel plus a virtio/EFI config fragment.
+- [ ] M3.1 Inventory SNP support on the L1 (MSHV caps, OpenVMM IGVM loading on MSHV, needed L1 SKU/security type). If OpenVMM cannot do SNP on Linux/MSHV in a reasonable timeframe, revisit D1. → SNP-PLAN S0.
 - [ ] M3.2 Boot the C-ACI SNP guest (`Makefile.bootfiles` IGVM/verity variants) and fetch an SNP report in-guest (`internal/tools/snp-report`). Compare measurement with Windows-hosted launch of the same artifacts; document any differences and why.
 - [ ] M3.3 Serial policy for confidential mode (may be off); readiness via vsock.
 
